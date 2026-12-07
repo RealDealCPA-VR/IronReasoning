@@ -1,0 +1,32 @@
+{
+  "id": "leak-run-one",
+  "version": "1.0.0",
+  "name": "Run one sandbox test",
+  "description": "Executes a single discriminating test and records its measured outcome. Malformed output fails the iteration rather than being coerced.",
+  "kind": "model-call",
+  "inputs": [
+    {
+      "name": "test",
+      "type": "object",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "result",
+      "type": "object",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 2,
+    "maxTokens": 2000,
+    "timeoutMs": 60000
+  },
+  "promptTemplateId": "leak-run-one@1",
+  "verification": {
+    "mode": "deterministic",
+    "description": "Result must match the declared outcome schema for the test."
+  },
+  "contentHash": "sha256:4abdd4b0e26987bff4c6b1e3fa3ae7fea7ac70c25e291f0cc9e181e53b23af73"
+}

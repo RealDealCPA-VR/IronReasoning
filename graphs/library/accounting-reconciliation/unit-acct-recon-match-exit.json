@@ -1,0 +1,30 @@
+{
+  "id": "acct-recon-match-exit",
+  "version": "1.0.0",
+  "name": "Matcher loop exit condition",
+  "description": "Continues the timing loop while unexamined candidates remain and the iteration cap has not been reached.",
+  "kind": "deterministic",
+  "inputs": [
+    {
+      "name": "candidatesRemaining",
+      "type": "number",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "continue",
+      "type": "boolean",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 1,
+    "maxTokens": 100,
+    "timeoutMs": 1000
+  },
+  "verification": {
+    "mode": "deterministic"
+  },
+  "contentHash": "sha256:91d54f1c62fdcb5784a482ff87486435574c94f4254eb12bdac3d543776e9580"
+}

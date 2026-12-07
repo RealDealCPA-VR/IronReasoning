@@ -1,0 +1,51 @@
+{
+  "id": "acct-recon-report",
+  "version": "1.0.0",
+  "name": "Assemble reconciliation report",
+  "description": "Aggregates the difference, matched timing pairs, hypotheses, unresolved items and the invariant verdict into the deliverable. Proposes a correction only; posting requires separate authorization outside this graph.",
+  "kind": "aggregate",
+  "inputs": [
+    {
+      "name": "difference",
+      "type": "money",
+      "required": true
+    },
+    {
+      "name": "matchedPairs",
+      "type": "array",
+      "required": true
+    },
+    {
+      "name": "hypotheses",
+      "type": "array",
+      "required": true
+    },
+    {
+      "name": "unresolved",
+      "type": "boolean",
+      "required": true
+    },
+    {
+      "name": "balanced",
+      "type": "boolean",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "report",
+      "type": "object",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 1,
+    "maxTokens": 3000,
+    "timeoutMs": 10000
+  },
+  "verification": {
+    "mode": "deterministic",
+    "description": "Shape check: report carries all five inputs and their evidence references."
+  },
+  "contentHash": "sha256:c652951ad0500aabce83e6929e13ff07d64649999298d07a732ba02e9cfe0c34"
+}

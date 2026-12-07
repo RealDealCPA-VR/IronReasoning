@@ -1,0 +1,42 @@
+{
+  "id": "acct-recon-reconcile-check",
+  "version": "1.0.0",
+  "name": "Independent reconciliation invariant",
+  "description": "Re-derives recorded plus difference and requires it to equal expected. Fails the graph when the explanation does not arithmetically close.",
+  "kind": "deterministic",
+  "inputs": [
+    {
+      "name": "expected",
+      "type": "money",
+      "required": true
+    },
+    {
+      "name": "recorded",
+      "type": "money",
+      "required": true
+    },
+    {
+      "name": "difference",
+      "type": "money",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "balanced",
+      "type": "boolean",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 1,
+    "maxTokens": 100,
+    "timeoutMs": 1000
+  },
+  "requiredCapabilities": ["money.invariant"],
+  "verification": {
+    "mode": "deterministic",
+    "description": "recorded_plus_difference_equals_expected; registered invariant, not an eval string."
+  },
+  "contentHash": "sha256:049c10f23df575f9be1e7d184cf479d107c6a2b36663cff7da34c1d316303f10"
+}

@@ -1,0 +1,40 @@
+{
+  "id": "acct-recon-retrieve-transactions",
+  "version": "1.0.0",
+  "name": "Retrieve outstanding transactions",
+  "description": "Collects uncleared statement lines and open ledger entries inside the validated period. Output feeds the timing-difference matcher.",
+  "kind": "model-call",
+  "inputs": [
+    {
+      "name": "statementLines",
+      "type": "evidence",
+      "required": true,
+      "description": "Statement lines for the validated period."
+    },
+    {
+      "name": "ledgerEntries",
+      "type": "evidence",
+      "required": true,
+      "description": "Ledger cash-account entries for the validated period."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "outstandingTransactions",
+      "type": "array",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 2,
+    "maxTokens": 4000,
+    "timeoutMs": 30000
+  },
+  "requiredCapabilities": ["lexical.search"],
+  "promptTemplateId": "acct-recon-retrieve-transactions@1",
+  "verification": {
+    "mode": "deterministic",
+    "description": "Every returned line must carry an evidence reference to a source row."
+  },
+  "contentHash": "sha256:15dcf781982ae84a829623e0620d5eb4d4bf9b33ea7e051843b6740ca3b93f41"
+}

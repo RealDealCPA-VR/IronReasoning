@@ -1,0 +1,13 @@
+# Roadmap
+
+Phases from the PRD, with the acceptance gates that must hold before a phase is claimed. Each gate is checked against real behavior; mock tests alone never complete a phase where real inference is required.
+
+1. P0, discovery and baseline. Deliver ADR 0001 with actual paths once the IJ repository is available, the threat model, a frozen benchmark harness, a current-IJ baseline and a feature flag. Gate: reproducible baseline and documented integration points, no production behavior change.
+2. P1, registry and deterministic runtime. Typed unit and graph schemas, immutable versions, validation, evidence references, bounded DAG execution, ledger and rollback. Gate: invalid graphs rejected, deterministic fixtures exact, crash recovery and scope tests pass.
+3. P2, retrieval and local model execution. Hybrid retrieval, applicability filters, compiler, node context assembly, structured outputs, routing and independent verification. Gate: held-out retrieval and execution tests pass, missing evidence handled, no cloud calls in local-only mode, ordinary IJ fallback intact.
+4. P3, distillation and reusable library. Candidate extraction, sanitization, counterexamples, sealed validation, owner approval. Seed at least 20 high-value methods across coding and accounting; count is provisional, quality decides. Gate: reuse across unseen instances, privacy tests pass.
+5. P4, graph optimization. Failure classification, candidate generation, matched-budget experiments, version comparison, promotion and rollback. Gate: reproducible held-out improvement with no safety regression, failed candidates recorded and not retried, evaluator not editable by the optimizer.
+6. P5, recursive optimizer improvement. Sealed code proposals for compiler, retrieval and routing; optimizer generations compared on fresh tasks. Gate: measurable improvement over a frozen optimizer at equal budgets, human-gated code promotion, recovery drills pass.
+7. P6, production hardening. Adversarial testing, fault injection, endurance, concurrency, dependency failure, migration compatibility, red-team review, documented operating limits. Gate: all critical findings resolved, independent end-to-end checks, tested rollback and emergency stop.
+
+Current position: P0 partially complete. Schemas, domain contracts, a validator, two example graphs and the documentation set exist. The test suite has now been run in this environment: `npm run check` is green, covering schema-definition and artifact-instance validation, semantic artifact checks, the deterministic money fixture and the packed-artifact consumer smoke test. ADR 0001 is open because the IJ repository is absent. No phase beyond P0 may be claimed complete while discovery is unresolved.

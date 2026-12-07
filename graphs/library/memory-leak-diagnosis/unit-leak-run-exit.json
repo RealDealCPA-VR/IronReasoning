@@ -1,0 +1,30 @@
+{
+  "id": "leak-run-exit",
+  "version": "1.0.0",
+  "name": "Sandbox loop exit condition",
+  "description": "Continues while unexecuted tests remain and the iteration cap has not been reached.",
+  "kind": "deterministic",
+  "inputs": [
+    {
+      "name": "testsRemaining",
+      "type": "number",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "continue",
+      "type": "boolean",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 1,
+    "maxTokens": 100,
+    "timeoutMs": 1000
+  },
+  "verification": {
+    "mode": "deterministic"
+  },
+  "contentHash": "sha256:1aa3bd2ab7b66eef5576bcf2b9ba1e8645edc0c6ddd51de238c779f32ad29e12"
+}

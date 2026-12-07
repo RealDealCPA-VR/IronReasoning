@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iron-reasoning.local/schemas/ledger-record.schema.json",
+  "title": "Run Ledger Record",
+  "description": "Append-only record of one step of a reasoning run.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["seq", "runId", "nodeId", "type", "status", "recordedAt"],
+  "properties": {
+    "seq": { "type": "integer", "minimum": 0 },
+    "runId": { "type": "string", "minLength": 1 },
+    "graphId": { "type": "string" },
+    "nodeId": { "type": "string" },
+    "type": {
+      "type": "string",
+      "enum": [
+        "run-start",
+        "step-start",
+        "step-end",
+        "evidence-bound",
+        "budget",
+        "stop",
+        "error",
+        "run-end"
+      ]
+    },
+    "status": { "type": "string", "enum": ["ok", "failed", "skipped", "stopped", "exhausted"] },
+    "recordedAt": { "type": "string", "format": "date-time" },
+    "attempt": { "type": "integer", "minimum": 1 },
+    "attemptsUsed": { "type": "integer", "minimum": 0 },
+    "budgetSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stepsRemaining", "tokensRemaining", "wallClockMsRemaining"],
+      "properties": {
+        "stepsRemaining": { "type": "integer", "minimum": 0 },
+        "tokensRemaining": { "type": "integer", "minimum": 0 },
+        "wallClockMsRemaining": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "evidenceRefs": { "type": "array", "items": { "type": "string" } },
+    "outputSummary": { "type": "string" },
+    "contentHash": { "type": "string", "pattern": "^[a-z0-9-]+:[0-9a-f]{8,128}$" }
+  }
+}

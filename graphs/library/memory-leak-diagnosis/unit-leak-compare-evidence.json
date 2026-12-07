@@ -1,0 +1,46 @@
+{
+  "id": "leak-compare-evidence",
+  "version": "1.0.0",
+  "name": "Compare evidence across results",
+  "description": "Splits hypotheses into confirmed and refuted by joining sandbox results against the original growth series. Refuted hypotheses are kept with reasons.",
+  "kind": "deterministic",
+  "inputs": [
+    {
+      "name": "hypotheses",
+      "type": "array",
+      "required": true
+    },
+    {
+      "name": "results",
+      "type": "array",
+      "required": true
+    },
+    {
+      "name": "growthSeries",
+      "type": "array",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "confirmedHypotheses",
+      "type": "array",
+      "required": true
+    },
+    {
+      "name": "refutedHypotheses",
+      "type": "array",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 2,
+    "maxTokens": 500,
+    "timeoutMs": 10000
+  },
+  "verification": {
+    "mode": "deterministic",
+    "description": "Confirmed count plus refuted count must equal hypothesis count."
+  },
+  "contentHash": "sha256:42419646594cc81821127c13867dd74a7a995cf10d28dd5ccb860556899571ad"
+}

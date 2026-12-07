@@ -1,0 +1,43 @@
+{
+  "id": "acct-recon-validate-period",
+  "version": "1.0.0",
+  "name": "Validate statement period and basis",
+  "description": "Checks that the statement period is well formed and falls inside an open book period, and that both sides share one currency and basis. Refuses to proceed on an incomparable basis instead of forcing a reconciliation.",
+  "kind": "deterministic",
+  "inputs": [
+    {
+      "name": "statementPeriod",
+      "type": "object",
+      "required": true,
+      "description": "Object with startDate, endDate, currency and basis taken from the statement evidence."
+    },
+    {
+      "name": "bookPeriod",
+      "type": "object",
+      "required": true,
+      "description": "Object with startDate, endDate, currency and basis taken from the ledger."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "valid",
+      "type": "boolean",
+      "required": true
+    },
+    {
+      "name": "reason",
+      "type": "string",
+      "description": "Refusal reason when invalid; empty when valid."
+    }
+  ],
+  "limits": {
+    "maxSteps": 1,
+    "maxTokens": 100,
+    "timeoutMs": 1000
+  },
+  "verification": {
+    "mode": "deterministic",
+    "description": "Pure date and enum comparisons; no model output involved."
+  },
+  "contentHash": "sha256:7735286cabbe7f888392ffc64466e3361fe5063a3348f603ea6d2e0d53e34eb4"
+}

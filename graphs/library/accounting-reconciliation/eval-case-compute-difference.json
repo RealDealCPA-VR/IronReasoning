@@ -1,0 +1,15 @@
+{
+  "id": "acct-recon-compute-difference-fixture",
+  "name": "Executable fixture: compute-difference",
+  "description": "Deterministic fixture for the money subset: subtractMoney(expected, recorded) must equal the declared difference. Executable because compute-difference is a deterministic capability-backed unit; the model-call units of this graph are not executable in this scaffold.",
+  "graphId": "accounting-reconciliation",
+  "input": {
+    "ports": {
+      "expected": "5000.00",
+      "recorded": "4800.00"
+    }
+  },
+  "expected": {
+    "checks": [{ "port": "difference", "op": "money-equals", "value": "200.00" }]
+  }
+}

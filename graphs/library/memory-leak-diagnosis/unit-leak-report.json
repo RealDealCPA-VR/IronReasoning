@@ -1,0 +1,51 @@
+{
+  "id": "leak-report",
+  "version": "1.0.0",
+  "name": "Assemble diagnosis report",
+  "description": "Aggregates confirmed and refuted hypotheses, the proposed patch, regression verdict and remaining uncertainty into the deliverable.",
+  "kind": "aggregate",
+  "inputs": [
+    {
+      "name": "confirmedHypotheses",
+      "type": "array",
+      "required": true
+    },
+    {
+      "name": "refutedHypotheses",
+      "type": "array",
+      "required": true
+    },
+    {
+      "name": "patch",
+      "type": "object",
+      "required": true
+    },
+    {
+      "name": "passed",
+      "type": "boolean",
+      "required": true
+    },
+    {
+      "name": "failures",
+      "type": "array",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "report",
+      "type": "object",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 1,
+    "maxTokens": 3000,
+    "timeoutMs": 10000
+  },
+  "verification": {
+    "mode": "deterministic",
+    "description": "Shape check: report carries all five inputs and their evidence references."
+  },
+  "contentHash": "sha256:b76cdd2b0152367bcbf776660770464cbd24df498b19dc0b801e0e6e99d980e9"
+}

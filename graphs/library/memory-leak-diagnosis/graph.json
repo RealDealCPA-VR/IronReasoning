@@ -1,0 +1,263 @@
+{
+  "id": "memory-leak-diagnosis",
+  "version": "1.0.0",
+  "name": "Memory leak diagnosis",
+  "description": "Diagnoses a long-running memory leak: collects local metrics, isolates abnormal growth, generates and discriminates hypotheses in a bounded sandbox loop, compares evidence, proposes a minimal patch and re-checks it against the original reproduction. Retains the investigative method; no proprietary source or logs are stored in the graph.",
+  "units": [
+    {
+      "nodeId": "collect-metrics",
+      "unitId": "leak-collect-metrics",
+      "unitVersion": "1.0.0",
+      "staticBindings": [
+        {
+          "port": "processSpec",
+          "value": {
+            "target": "fixture-process",
+            "window": {
+              "start": "2026-11-01T00:00:00Z",
+              "end": "2026-11-30T23:59:59Z"
+            }
+          }
+        }
+      ],
+      "evidenceBindings": [
+        {
+          "port": "metricsExport",
+          "evidenceId": "evidence-metrics-export"
+        }
+      ]
+    },
+    {
+      "nodeId": "isolate-growth",
+      "unitId": "leak-isolate-growth",
+      "unitVersion": "1.0.0"
+    },
+    {
+      "nodeId": "generate-hypotheses",
+      "unitId": "leak-generate-hypotheses",
+      "unitVersion": "1.0.0"
+    },
+    {
+      "nodeId": "design-tests",
+      "unitId": "leak-design-discriminating-tests",
+      "unitVersion": "1.0.0"
+    },
+    {
+      "nodeId": "run-sandbox",
+      "unitId": "leak-run-sandbox",
+      "unitVersion": "1.0.0",
+      "isBoundedLoop": true,
+      "maxIterations": 10,
+      "notes": "Body is run-one; exit condition is run-exit."
+    },
+    {
+      "nodeId": "run-one",
+      "unitId": "leak-run-one",
+      "unitVersion": "1.0.0"
+    },
+    {
+      "nodeId": "run-exit",
+      "unitId": "leak-run-exit",
+      "unitVersion": "1.0.0"
+    },
+    {
+      "nodeId": "compare-evidence",
+      "unitId": "leak-compare-evidence",
+      "unitVersion": "1.0.0"
+    },
+    {
+      "nodeId": "propose-patch",
+      "unitId": "leak-propose-patch",
+      "unitVersion": "1.0.0",
+      "evidenceBindings": [
+        {
+          "port": "sourceContext",
+          "evidenceId": "evidence-source-context"
+        }
+      ]
+    },
+    {
+      "nodeId": "regression-check",
+      "unitId": "leak-regression-check",
+      "unitVersion": "1.0.0",
+      "staticBindings": [
+        {
+          "port": "regressionSuite",
+          "value": {
+            "suite": "fixture-regression-suite",
+            "endurance": "fixture-endurance-repro"
+          }
+        }
+      ]
+    },
+    {
+      "nodeId": "report",
+      "unitId": "leak-report",
+      "unitVersion": "1.0.0"
+    }
+  ],
+  "edges": [
+    {
+      "from": "collect-metrics",
+      "to": "isolate-growth",
+      "fromPort": "baselineMetrics",
+      "toPort": "baselineMetrics",
+      "kind": "data"
+    },
+    {
+      "from": "collect-metrics",
+      "to": "isolate-growth",
+      "fromPort": "growthSeries",
+      "toPort": "growthSeries",
+      "kind": "data"
+    },
+    {
+      "from": "isolate-growth",
+      "to": "generate-hypotheses",
+      "fromPort": "suspects",
+      "toPort": "suspects",
+      "kind": "data"
+    },
+    {
+      "from": "collect-metrics",
+      "to": "generate-hypotheses",
+      "kind": "evidence"
+    },
+    {
+      "from": "generate-hypotheses",
+      "to": "design-tests",
+      "fromPort": "hypotheses",
+      "toPort": "hypotheses",
+      "kind": "data"
+    },
+    {
+      "from": "design-tests",
+      "to": "run-sandbox",
+      "fromPort": "testPlan",
+      "toPort": "testPlan",
+      "kind": "data"
+    },
+    {
+      "from": "run-sandbox",
+      "to": "run-exit",
+      "kind": "control"
+    },
+    {
+      "from": "run-exit",
+      "to": "run-sandbox",
+      "fromPort": "continue",
+      "kind": "control"
+    },
+    {
+      "from": "run-sandbox",
+      "to": "run-one",
+      "fromPort": "results",
+      "kind": "data"
+    },
+    {
+      "from": "run-sandbox",
+      "to": "compare-evidence",
+      "fromPort": "results",
+      "toPort": "results",
+      "kind": "data"
+    },
+    {
+      "from": "collect-metrics",
+      "to": "compare-evidence",
+      "fromPort": "growthSeries",
+      "toPort": "growthSeries",
+      "kind": "data"
+    },
+    {
+      "from": "generate-hypotheses",
+      "to": "compare-evidence",
+      "fromPort": "hypotheses",
+      "toPort": "hypotheses",
+      "kind": "data"
+    },
+    {
+      "from": "compare-evidence",
+      "to": "propose-patch",
+      "fromPort": "confirmedHypotheses",
+      "toPort": "confirmedHypotheses",
+      "kind": "data"
+    },
+    {
+      "from": "propose-patch",
+      "to": "regression-check",
+      "fromPort": "patch",
+      "toPort": "patch",
+      "kind": "data"
+    },
+    {
+      "from": "regression-check",
+      "to": "report",
+      "fromPort": "passed",
+      "toPort": "passed",
+      "kind": "data"
+    },
+    {
+      "from": "regression-check",
+      "to": "report",
+      "fromPort": "failures",
+      "toPort": "failures",
+      "kind": "data"
+    },
+    {
+      "from": "compare-evidence",
+      "to": "report",
+      "fromPort": "confirmedHypotheses",
+      "toPort": "confirmedHypotheses",
+      "kind": "data"
+    },
+    {
+      "from": "compare-evidence",
+      "to": "report",
+      "fromPort": "refutedHypotheses",
+      "toPort": "refutedHypotheses",
+      "kind": "data"
+    },
+    {
+      "from": "propose-patch",
+      "to": "report",
+      "fromPort": "patch",
+      "toPort": "patch",
+      "kind": "data"
+    }
+  ],
+  "limits": {
+    "maxTotalSteps": 128,
+    "maxTotalTokens": 60000,
+    "maxWallClockMs": 600000,
+    "maxEvidenceRefs": 100
+  },
+  "permissions": ["local-read", "local-write", "capability:retrieval"],
+  "evidence": [
+    {
+      "evidenceId": "evidence-metrics-export",
+      "kind": "file",
+      "source": "local://fixtures/metrics-export.ndjson",
+      "contentHash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "trust": "verified",
+      "notes": "Fixture: locally collected metrics export; hash refers to content outside this repository."
+    },
+    {
+      "evidenceId": "evidence-source-context",
+      "kind": "file",
+      "source": "local://fixtures/source-context.json",
+      "contentHash": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "trust": "unverified",
+      "notes": "Fixture: source context for patch drafting."
+    }
+  ],
+  "verification": {
+    "required": true,
+    "modes": ["deterministic", "global-check"]
+  },
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "contentHash": "sha256:4d2f40745b62c039ed41c68b9a7fbc3190ff39ed0cc19a930aa36306dd8bcbf8"
+}

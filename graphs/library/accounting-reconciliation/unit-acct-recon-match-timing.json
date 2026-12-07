@@ -1,0 +1,41 @@
+{
+  "id": "acct-recon-match-timing",
+  "version": "1.0.0",
+  "name": "Match timing differences",
+  "description": "Bounded loop over outstanding items. Each iteration pairs one statement line with one ledger entry and removes confirmed timing differences. Body and exit condition are wired as control edges in the graph: acct-recon-match-one is the body, fed one candidate element per iteration; acct-recon-match-exit decides continuation.",
+  "kind": "bounded-loop",
+  "inputs": [
+    {
+      "name": "outstandingTransactions",
+      "type": "array",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "matchedPairs",
+      "type": "array",
+      "required": true
+    },
+    {
+      "name": "unmatchedStatement",
+      "type": "array",
+      "required": true
+    },
+    {
+      "name": "unmatchedLedger",
+      "type": "array",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 30,
+    "maxTokens": 8000,
+    "timeoutMs": 120000
+  },
+  "verification": {
+    "mode": "deterministic",
+    "description": "Iteration count is capped by the graph node (25); the scheduler aborts beyond it."
+  },
+  "contentHash": "sha256:4ad4b78e966024187cab581b1dbdfe26deb0ccfceb8fc6f578f08f9d2b439d1b"
+}

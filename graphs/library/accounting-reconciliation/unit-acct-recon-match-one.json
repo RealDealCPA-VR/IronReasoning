@@ -1,0 +1,42 @@
+{
+  "id": "acct-recon-match-one",
+  "version": "1.0.0",
+  "name": "Match one statement line to a ledger entry",
+  "description": "Semantic judgment on one candidate pair: amounts equal, dates within the timing window, payee consistent. Returns a matched pair or a refusal, never a forced match.",
+  "kind": "model-call",
+  "inputs": [
+    {
+      "name": "candidateStatementLine",
+      "type": "object",
+      "required": true
+    },
+    {
+      "name": "candidateLedgerEntry",
+      "type": "object",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "matched",
+      "type": "boolean",
+      "required": true
+    },
+    {
+      "name": "matchedPair",
+      "type": "object",
+      "description": "Present only when matched is true; carries both evidence references."
+    }
+  ],
+  "limits": {
+    "maxSteps": 2,
+    "maxTokens": 1500,
+    "timeoutMs": 20000
+  },
+  "promptTemplateId": "acct-recon-match-one@1",
+  "verification": {
+    "mode": "deterministic",
+    "description": "Amount equality of any returned pair is re-checked with decimal money comparison."
+  },
+  "contentHash": "sha256:e6d523181e24d2b54591b4eb9ecaa57448f1ca2533ebf4315f6d68eb2b29f4aa"
+}

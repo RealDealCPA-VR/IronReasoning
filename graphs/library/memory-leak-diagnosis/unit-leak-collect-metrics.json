@@ -1,0 +1,43 @@
+{
+  "id": "leak-collect-metrics",
+  "version": "1.0.0",
+  "name": "Collect baseline and time-series metrics",
+  "description": "Reads locally collected process metrics: a baseline sample and a time series of memory, handle count and heap growth over the observed window. Tool output is bound as evidence with a capture timestamp.",
+  "kind": "deterministic",
+  "inputs": [
+    {
+      "name": "processSpec",
+      "type": "object",
+      "required": true,
+      "description": "Target process identifier and sampling window."
+    },
+    {
+      "name": "metricsExport",
+      "type": "evidence",
+      "required": true,
+      "description": "Local metrics export for the window."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "baselineMetrics",
+      "type": "object",
+      "required": true
+    },
+    {
+      "name": "growthSeries",
+      "type": "array",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 1,
+    "maxTokens": 500,
+    "timeoutMs": 5000
+  },
+  "verification": {
+    "mode": "deterministic",
+    "description": "Series rows must carry timestamps inside the declared window."
+  },
+  "contentHash": "sha256:6fc6d6394a32e594b0057a7a1a735dbd1931182eb29fdae9bd7753c2d1d3ceaa"
+}

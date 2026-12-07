@@ -1,0 +1,32 @@
+{
+  "id": "leak-design-discriminating-tests",
+  "version": "1.0.0",
+  "name": "Design discriminating tests",
+  "description": "Turns hypotheses into sandbox test definitions with expected outcomes and stop conditions. No test touches production data or the network.",
+  "kind": "model-call",
+  "inputs": [
+    {
+      "name": "hypotheses",
+      "type": "array",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "testPlan",
+      "type": "array",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 2,
+    "maxTokens": 4000,
+    "timeoutMs": 30000
+  },
+  "promptTemplateId": "leak-design-discriminating-tests@1",
+  "verification": {
+    "mode": "deterministic",
+    "description": "Each test definition must declare sandbox-only scope and a measurable outcome."
+  },
+  "contentHash": "sha256:aad32adcb501b7c5141856a1e3bcfe35a0c45717a8706a1be87ecbf49a47f73d"
+}

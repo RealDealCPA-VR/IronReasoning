@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+.DS_Store
+*.tgz
+Thumbs.db
+Desktop.ini
+.idea/
+*.swp
+*.swo

@@ -1,0 +1,31 @@
+{
+  "id": "leak-run-sandbox",
+  "version": "1.0.0",
+  "name": "Execute sandbox tests",
+  "description": "Bounded loop over the test plan. Each iteration runs one discriminating test in a sandbox. Body is leak-run-one; exit condition is leak-run-exit.",
+  "kind": "bounded-loop",
+  "inputs": [
+    {
+      "name": "testPlan",
+      "type": "array",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "results",
+      "type": "array",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 24,
+    "maxTokens": 12000,
+    "timeoutMs": 300000
+  },
+  "verification": {
+    "mode": "deterministic",
+    "description": "Iteration count capped by the graph node (10); scheduler aborts beyond it."
+  },
+  "contentHash": "sha256:dda2ee30c785f1d5e7f0b29cc7f34fb68df65fcb343985e6f11063843d83f179"
+}

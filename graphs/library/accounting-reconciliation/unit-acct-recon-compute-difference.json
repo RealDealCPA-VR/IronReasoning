@@ -1,0 +1,37 @@
+{
+  "id": "acct-recon-compute-difference",
+  "version": "1.0.0",
+  "name": "Compute balance difference",
+  "description": "Subtracts the recorded ledger balance from the expected statement balance with decimal money arithmetic. No floating point.",
+  "kind": "deterministic",
+  "inputs": [
+    {
+      "name": "expected",
+      "type": "money",
+      "required": true
+    },
+    {
+      "name": "recorded",
+      "type": "money",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "difference",
+      "type": "money",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 1,
+    "maxTokens": 100,
+    "timeoutMs": 1000
+  },
+  "requiredCapabilities": ["money.subtract"],
+  "verification": {
+    "mode": "deterministic",
+    "description": "Single capability call; the result is recomputed and compared on every run."
+  },
+  "contentHash": "sha256:74cf5f707a64a44efed5b9c7f7f301f069d522630a03044e24904f21cc8f73df"
+}

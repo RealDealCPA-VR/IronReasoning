@@ -1,0 +1,41 @@
+{
+  "id": "leak-isolate-growth",
+  "version": "1.0.0",
+  "name": "Isolate abnormal resource growth",
+  "description": "Compares the growth series against the baseline with threshold and trend checks. Produces a ranked suspect list or declares no abnormal growth, which ends the graph honestly.",
+  "kind": "deterministic",
+  "inputs": [
+    {
+      "name": "baselineMetrics",
+      "type": "object",
+      "required": true
+    },
+    {
+      "name": "growthSeries",
+      "type": "array",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "suspects",
+      "type": "array",
+      "required": true
+    },
+    {
+      "name": "abnormal",
+      "type": "boolean",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 2,
+    "maxTokens": 500,
+    "timeoutMs": 10000
+  },
+  "verification": {
+    "mode": "deterministic",
+    "description": "Threshold arithmetic recomputed against raw series rows."
+  },
+  "contentHash": "sha256:b378cc3b2baa7b37c20c5a53803261ff428b970a7c9959934727222a0b476a22"
+}

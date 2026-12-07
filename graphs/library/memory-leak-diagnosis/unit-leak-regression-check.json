@@ -1,0 +1,42 @@
+{
+  "id": "leak-regression-check",
+  "version": "1.0.0",
+  "name": "Regression and endurance check",
+  "description": "Runs the existing regression suite and an endurance reproduction against the proposed patch. Requires the original reproduction to stop failing; otherwise reports failures and ends without a recommendation.",
+  "kind": "deterministic",
+  "inputs": [
+    {
+      "name": "patch",
+      "type": "object",
+      "required": true
+    },
+    {
+      "name": "regressionSuite",
+      "type": "object",
+      "required": true,
+      "description": "Named regression suite and endurance reproduction to run."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "passed",
+      "type": "boolean",
+      "required": true
+    },
+    {
+      "name": "failures",
+      "type": "array",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 2,
+    "maxTokens": 500,
+    "timeoutMs": 120000
+  },
+  "verification": {
+    "mode": "deterministic",
+    "description": "Suite exit codes are read directly; no model judgment involved."
+  },
+  "contentHash": "sha256:0f6cc763fcb1611dc34a0f18260abbd41ad7b9fdbbefb058e4321eed3c93e983"
+}

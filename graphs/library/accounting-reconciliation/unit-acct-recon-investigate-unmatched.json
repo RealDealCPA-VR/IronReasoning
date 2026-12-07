@@ -1,0 +1,47 @@
+{
+  "id": "acct-recon-investigate-unmatched",
+  "version": "1.0.0",
+  "name": "Investigate unmatched items",
+  "description": "Generates candidate explanations for what remains unmatched: unposted fees, duplicates, cutoff errors, missing entries. Each hypothesis must name its evidence. Reports unresolved items rather than inventing a balancing entry.",
+  "kind": "model-call",
+  "inputs": [
+    {
+      "name": "unmatchedStatement",
+      "type": "array",
+      "required": true
+    },
+    {
+      "name": "unmatchedLedger",
+      "type": "array",
+      "required": true
+    },
+    {
+      "name": "difference",
+      "type": "money",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "hypotheses",
+      "type": "array",
+      "required": true
+    },
+    {
+      "name": "unresolved",
+      "type": "boolean",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 3,
+    "maxTokens": 6000,
+    "timeoutMs": 60000
+  },
+  "promptTemplateId": "acct-recon-investigate-unmatched@1",
+  "verification": {
+    "mode": "global-check",
+    "description": "Graph-level check: the sum of explained differences plus unresolved amount must equal the computed difference."
+  },
+  "contentHash": "sha256:36e7c6914fcebe7e6057ca23b95ee3f79dfe7c3963f6be7e515138cf7b57151c"
+}

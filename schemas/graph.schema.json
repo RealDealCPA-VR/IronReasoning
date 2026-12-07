@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iron-reasoning.local/schemas/graph.schema.json",
+  "title": "Reasoning Graph",
+  "description": "A compiled-or-compilable DAG of reasoning unit invocations with limits, permissions and lifecycle.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "version", "name", "units", "edges", "limits"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "name": { "type": "string", "minLength": 1 },
+    "description": { "type": "string" },
+    "units": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/node" }
+    },
+    "edges": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/edge" }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maxTotalSteps", "maxTotalTokens", "maxWallClockMs", "maxEvidenceRefs"],
+      "properties": {
+        "maxTotalSteps": { "type": "integer", "minimum": 1 },
+        "maxTotalTokens": { "type": "integer", "minimum": 1 },
+        "maxWallClockMs": { "type": "integer", "minimum": 1 },
+        "maxEvidenceRefs": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "local-read",
+          "local-write",
+          "network-local-model",
+          "capability:money",
+          "capability:ledger",
+          "capability:retrieval"
+        ]
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required"],
+      "properties": {
+        "required": { "type": "boolean" },
+        "modes": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["deterministic", "global-check"] }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "$ref": "https://iron-reasoning.local/schemas/evidence-reference.schema.json"
+      }
+    },
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["draft", "reviewed", "active", "deprecated", "retired"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "contentHash": { "type": "string", "pattern": "^[a-z0-9-]+:[0-9a-f]{8,128}$" }
+  },
+  "definitions": {
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nodeId", "unitId"],
+      "properties": {
+        "nodeId": { "type": "string", "minLength": 1 },
+        "unitId": { "type": "string", "minLength": 1 },
+        "unitVersion": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+        "isBoundedLoop": { "type": "boolean" },
+        "maxIterations": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "notes": { "type": "string" },
+        "staticBindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["port", "value"],
+            "properties": {
+              "port": { "type": "string", "minLength": 1 },
+              "value": {}
+            }
+          }
+        },
+        "evidenceBindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["port", "evidenceId"],
+            "properties": {
+              "port": { "type": "string", "minLength": 1 },
+              "evidenceId": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": { "type": "string", "minLength": 1 },
+        "to": { "type": "string", "minLength": 1 },
+        "fromPort": { "type": "string" },
+        "toPort": { "type": "string" },
+        "kind": { "type": "string", "enum": ["data", "evidence", "control"] }
+      }
+    }
+  }
+}

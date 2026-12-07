@@ -1,0 +1,120 @@
+{
+  "name": "iron-reasoning",
+  "type": "module",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Local-first, model-agnostic reasoning substrate: typed contracts, validation, and non-integrated reference implementations for reasoning graphs.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RealDealCPA-VR/IronReasoning.git"
+  },
+  "bugs": {
+    "url": "https://github.com/RealDealCPA-VR/IronReasoning/issues"
+  },
+  "homepage": "https://github.com/RealDealCPA-VR/IronReasoning#readme",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "schemas/*.schema.json",
+    "schemas/schema.json",
+    "graphs"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./compiler": {
+      "types": "./dist/compiler/index.d.ts",
+      "import": "./dist/compiler/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js"
+    },
+    "./registry": {
+      "types": "./dist/registry/registry.d.ts",
+      "import": "./dist/registry/registry.js"
+    },
+    "./routing": {
+      "types": "./dist/routing/index.d.ts",
+      "import": "./dist/routing/index.js"
+    },
+    "./verifier": {
+      "types": "./dist/verify/index.d.ts",
+      "import": "./dist/verify/index.js"
+    },
+    "./optimizer": {
+      "types": "./dist/optimizer/index.d.ts",
+      "import": "./dist/optimizer/index.js"
+    },
+    "./policy": {
+      "types": "./dist/policy/index.d.ts",
+      "import": "./dist/policy/index.js"
+    },
+    "./schema": {
+      "types": "./dist/schema/loader.d.ts",
+      "import": "./dist/schema/loader.js"
+    },
+    "./domain": {
+      "types": "./dist/domain/index.d.ts",
+      "import": "./dist/domain/index.js"
+    },
+    "./eval": {
+      "types": "./dist/eval/index.d.ts",
+      "import": "./dist/eval/index.js"
+    },
+    "./ledger": {
+      "types": "./dist/ledger/ledger.d.ts",
+      "import": "./dist/ledger/ledger.js"
+    },
+    "./distill": {
+      "types": "./dist/distill/index.d.ts",
+      "import": "./dist/distill/index.js"
+    },
+    "./retrieval": {
+      "types": "./dist/retrieval/index.d.ts",
+      "import": "./dist/retrieval/index.js"
+    },
+    "./schemas/schema.json": "./schemas/schema.json",
+    "./schemas/*.schema.json": "./schemas/*.schema.json",
+    "./graphs/*": "./graphs/*"
+  },
+  "scripts": {
+    "clean": "node scripts/clean.mjs",
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "node scripts/clean.mjs && tsc -p tsconfig.build.json",
+    "prepublishOnly": "npm run check",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "schema:validate": "node scripts/validate-schemas.mjs",
+    "artifacts:validate": "vitest run tests/artifact-validation.test.ts",
+    "artifacts:check": "node scripts/restamp-artifact-hashes.mjs --check",
+    "artifacts:restamp-hashes": "node scripts/restamp-artifact-hashes.mjs",
+    "package:check": "npm run prepack && npm run smoke:pack",
+    "smoke:pack": "node scripts/pack-smoke.mjs",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run schema:validate && npm run artifacts:check && npm run artifacts:validate && npm run test && npm run package:check"
+  },
+  "dependencies": {
+    "ajv": "8.17.1",
+    "ajv-formats": "3.0.1",
+    "decimal.js": "10.4.3"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.17.0",
+    "@types/node": "22.10.2",
+    "@vitest/coverage-v8": "2.1.8",
+    "eslint": "9.17.0",
+    "prettier": "3.4.2",
+    "typescript": "5.7.2",
+    "typescript-eslint": "8.18.2",
+    "vitest": "2.1.8"
+  }
+}

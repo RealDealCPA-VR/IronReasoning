@@ -1,0 +1,47 @@
+{
+  "id": "acct-recon-retrieve-balances",
+  "version": "1.0.0",
+  "name": "Retrieve expected and recorded balances",
+  "description": "Extracts the closing balance from the bank statement evidence and the general ledger balance as of the same date. Values are bound as evidence, never inferred.",
+  "kind": "model-call",
+  "inputs": [
+    {
+      "name": "statementExtract",
+      "type": "evidence",
+      "required": true,
+      "description": "Bank statement page or export containing the closing balance."
+    },
+    {
+      "name": "ledgerExtract",
+      "type": "evidence",
+      "required": true,
+      "description": "Trial balance or cash account extract as of the statement date."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "expected",
+      "type": "money",
+      "required": true,
+      "description": "Closing balance per the statement."
+    },
+    {
+      "name": "recorded",
+      "type": "money",
+      "required": true,
+      "description": "Balance per the ledger."
+    }
+  ],
+  "limits": {
+    "maxSteps": 2,
+    "maxTokens": 2000,
+    "timeoutMs": 30000
+  },
+  "requiredCapabilities": ["lexical.search"],
+  "promptTemplateId": "acct-recon-retrieve-balances@1",
+  "verification": {
+    "mode": "deterministic",
+    "description": "Extracted values must match their cited evidence verbatim; mismatch fails the node."
+  },
+  "contentHash": "sha256:eae7dad9aa16b85b2cb149a515d65156742cefbb09263ec5d46d306db2c5a2de"
+}

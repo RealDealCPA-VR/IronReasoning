@@ -1,0 +1,37 @@
+{
+  "id": "leak-generate-hypotheses",
+  "version": "1.0.0",
+  "name": "Generate competing hypotheses",
+  "description": "Produces candidate causes for the isolated growth: unbounded caches, listener accumulation, detached DOM, native allocations. Each hypothesis names the evidence that would confirm or refute it.",
+  "kind": "model-call",
+  "inputs": [
+    {
+      "name": "suspects",
+      "type": "array",
+      "required": true
+    },
+    {
+      "name": "growthSeries",
+      "type": "evidence",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "hypotheses",
+      "type": "array",
+      "required": true
+    }
+  ],
+  "limits": {
+    "maxSteps": 2,
+    "maxTokens": 4000,
+    "timeoutMs": 30000
+  },
+  "promptTemplateId": "leak-generate-hypotheses@1",
+  "verification": {
+    "mode": "global-check",
+    "description": "Graph-level check: every hypothesis carries at least one discriminating test reference before entering the sandbox loop."
+  },
+  "contentHash": "sha256:6f9e41d2707814f7155acf535452587667dad0583664fcf184218cfa58806f10"
+}

@@ -1,0 +1,277 @@
+{
+  "id": "accounting-reconciliation",
+  "version": "1.0.0",
+  "name": "Accounting reconciliation",
+  "description": "Explains the discrepancy between a statement balance and the ledger balance. Validates period and basis, computes the difference deterministically, matches timing differences under a bounded loop, investigates what remains and re-checks the invariant. Returns evidence and a proposed correction; it never posts entries.",
+  "units": [
+    {
+      "nodeId": "validate-period",
+      "unitId": "acct-recon-validate-period",
+      "unitVersion": "1.0.0",
+      "staticBindings": [
+        {
+          "port": "statementPeriod",
+          "value": {
+            "startDate": "2026-09-01",
+            "endDate": "2026-09-30",
+            "currency": "USD",
+            "basis": "cash"
+          }
+        },
+        {
+          "port": "bookPeriod",
+          "value": {
+            "startDate": "2026-09-01",
+            "endDate": "2026-09-30",
+            "currency": "USD",
+            "basis": "cash"
+          }
+        }
+      ],
+      "notes": "Runs first; a refusal stops the graph with a reported reason."
+    },
+    {
+      "nodeId": "retrieve-balances",
+      "unitId": "acct-recon-retrieve-balances",
+      "unitVersion": "1.0.0",
+      "evidenceBindings": [
+        {
+          "port": "statementExtract",
+          "evidenceId": "evidence-statement-2026-09"
+        },
+        {
+          "port": "ledgerExtract",
+          "evidenceId": "evidence-ledger-2026-09"
+        }
+      ]
+    },
+    {
+      "nodeId": "retrieve-transactions",
+      "unitId": "acct-recon-retrieve-transactions",
+      "unitVersion": "1.0.0",
+      "evidenceBindings": [
+        {
+          "port": "statementLines",
+          "evidenceId": "evidence-statement-2026-09"
+        },
+        {
+          "port": "ledgerEntries",
+          "evidenceId": "evidence-ledger-2026-09"
+        }
+      ]
+    },
+    {
+      "nodeId": "compute-difference",
+      "unitId": "acct-recon-compute-difference",
+      "unitVersion": "1.0.0"
+    },
+    {
+      "nodeId": "match-timing",
+      "unitId": "acct-recon-match-timing",
+      "unitVersion": "1.0.0",
+      "isBoundedLoop": true,
+      "maxIterations": 25,
+      "notes": "Body is match-one; exit condition is match-exit."
+    },
+    {
+      "nodeId": "match-one",
+      "unitId": "acct-recon-match-one",
+      "unitVersion": "1.0.0"
+    },
+    {
+      "nodeId": "match-exit",
+      "unitId": "acct-recon-match-exit",
+      "unitVersion": "1.0.0"
+    },
+    {
+      "nodeId": "investigate-unmatched",
+      "unitId": "acct-recon-investigate-unmatched",
+      "unitVersion": "1.0.0"
+    },
+    {
+      "nodeId": "reconcile-check",
+      "unitId": "acct-recon-reconcile-check",
+      "unitVersion": "1.0.0"
+    },
+    {
+      "nodeId": "report",
+      "unitId": "acct-recon-report",
+      "unitVersion": "1.0.0"
+    }
+  ],
+  "edges": [
+    {
+      "from": "validate-period",
+      "to": "retrieve-balances",
+      "kind": "control"
+    },
+    {
+      "from": "validate-period",
+      "to": "retrieve-transactions",
+      "kind": "control"
+    },
+    {
+      "from": "retrieve-balances",
+      "to": "compute-difference",
+      "fromPort": "expected",
+      "toPort": "expected",
+      "kind": "data"
+    },
+    {
+      "from": "retrieve-balances",
+      "to": "compute-difference",
+      "fromPort": "recorded",
+      "toPort": "recorded",
+      "kind": "data"
+    },
+    {
+      "from": "retrieve-transactions",
+      "to": "match-timing",
+      "fromPort": "outstandingTransactions",
+      "toPort": "outstandingTransactions",
+      "kind": "data"
+    },
+    {
+      "from": "retrieve-transactions",
+      "to": "match-timing",
+      "kind": "evidence"
+    },
+    {
+      "from": "match-timing",
+      "to": "match-one",
+      "fromPort": "unmatchedStatement",
+      "toPort": "candidateStatementLine",
+      "kind": "data"
+    },
+    {
+      "from": "match-timing",
+      "to": "match-one",
+      "fromPort": "unmatchedLedger",
+      "toPort": "candidateLedgerEntry",
+      "kind": "data"
+    },
+    {
+      "from": "match-timing",
+      "to": "match-exit",
+      "kind": "control"
+    },
+    {
+      "from": "match-exit",
+      "to": "match-timing",
+      "fromPort": "continue",
+      "kind": "control"
+    },
+    {
+      "from": "match-timing",
+      "to": "investigate-unmatched",
+      "fromPort": "unmatchedStatement",
+      "toPort": "unmatchedStatement",
+      "kind": "data"
+    },
+    {
+      "from": "match-timing",
+      "to": "investigate-unmatched",
+      "fromPort": "unmatchedLedger",
+      "toPort": "unmatchedLedger",
+      "kind": "data"
+    },
+    {
+      "from": "compute-difference",
+      "to": "investigate-unmatched",
+      "fromPort": "difference",
+      "toPort": "difference",
+      "kind": "data"
+    },
+    {
+      "from": "retrieve-balances",
+      "to": "reconcile-check",
+      "fromPort": "expected",
+      "toPort": "expected",
+      "kind": "data"
+    },
+    {
+      "from": "retrieve-balances",
+      "to": "reconcile-check",
+      "fromPort": "recorded",
+      "toPort": "recorded",
+      "kind": "data"
+    },
+    {
+      "from": "compute-difference",
+      "to": "reconcile-check",
+      "fromPort": "difference",
+      "toPort": "difference",
+      "kind": "data"
+    },
+    {
+      "from": "compute-difference",
+      "to": "report",
+      "fromPort": "difference",
+      "toPort": "difference",
+      "kind": "data"
+    },
+    {
+      "from": "match-timing",
+      "to": "report",
+      "fromPort": "matchedPairs",
+      "toPort": "matchedPairs",
+      "kind": "data"
+    },
+    {
+      "from": "investigate-unmatched",
+      "to": "report",
+      "fromPort": "hypotheses",
+      "toPort": "hypotheses",
+      "kind": "data"
+    },
+    {
+      "from": "investigate-unmatched",
+      "to": "report",
+      "fromPort": "unresolved",
+      "toPort": "unresolved",
+      "kind": "data"
+    },
+    {
+      "from": "reconcile-check",
+      "to": "report",
+      "fromPort": "balanced",
+      "toPort": "balanced",
+      "kind": "data"
+    }
+  ],
+  "limits": {
+    "maxTotalSteps": 64,
+    "maxTotalTokens": 40000,
+    "maxWallClockMs": 120000,
+    "maxEvidenceRefs": 50
+  },
+  "permissions": ["local-read", "capability:money", "capability:retrieval"],
+  "evidence": [
+    {
+      "evidenceId": "evidence-statement-2026-09",
+      "kind": "document",
+      "source": "local://fixtures/statement-2026-09",
+      "contentHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "trust": "verified",
+      "notes": "Fixture: bank statement extract for September 2026; hash refers to content outside this repository."
+    },
+    {
+      "evidenceId": "evidence-ledger-2026-09",
+      "kind": "database-row",
+      "source": "local://fixtures/ledger-2026-09",
+      "contentHash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "trust": "verified",
+      "notes": "Fixture: cash-account ledger extract for September 2026."
+    }
+  ],
+  "verification": {
+    "required": true,
+    "modes": ["deterministic", "global-check"]
+  },
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "contentHash": "sha256:bb3b4005bce59d80af92e4c95155ce01c7978f33f7f5d57e06c85c29b7b8923e"
+}

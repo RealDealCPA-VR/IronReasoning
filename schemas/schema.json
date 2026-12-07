@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iron-reasoning.local/schemas/schema.json",
+  "title": "Iron Reasoning Schema Bundle",
+  "description": "Aggregate entry point. Validates an object carrying any of the five schema kinds; the individual schemas live beside this file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind"],
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": ["reasoning-unit", "graph", "evidence-reference", "ledger-record", "eval-case"]
+    },
+    "reasoningUnit": { "$ref": "https://iron-reasoning.local/schemas/reasoning-unit.schema.json" },
+    "graph": { "$ref": "https://iron-reasoning.local/schemas/graph.schema.json" },
+    "evidenceReference": {
+      "$ref": "https://iron-reasoning.local/schemas/evidence-reference.schema.json"
+    },
+    "ledgerRecord": { "$ref": "https://iron-reasoning.local/schemas/ledger-record.schema.json" },
+    "evalCase": { "$ref": "https://iron-reasoning.local/schemas/eval-case.schema.json" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "reasoning-unit" } } },
+      "then": { "required": ["reasoningUnit"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "graph" } } },
+      "then": { "required": ["graph"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "evidence-reference" } } },
+      "then": { "required": ["evidenceReference"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "ledger-record" } } },
+      "then": { "required": ["ledgerRecord"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "eval-case" } } },
+      "then": { "required": ["evalCase"] }
+    }
+  ]
+}
