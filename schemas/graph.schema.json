@@ -2,15 +2,36 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://iron-reasoning.local/schemas/graph.schema.json",
   "title": "Reasoning Graph",
-  "description": "A compiled-or-compilable DAG of reasoning unit invocations with limits, permissions and lifecycle.",
+  "description": "A compiled-or-compilable DAG of reasoning unit invocations with limits, permissions, lifecycle, the PRD 5.3 task contract (goal, global invariants, required deliverables, acceptance tests, authorization boundaries) and a content hash.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "version", "name", "units", "edges", "limits"],
+  "required": [
+    "id",
+    "version",
+    "name",
+    "goal",
+    "units",
+    "edges",
+    "limits",
+    "globalInvariants",
+    "requiredDeliverables",
+    "acceptanceTests",
+    "authorizationBoundaries",
+    "permissions",
+    "verification",
+    "lifecycle",
+    "contentHash"
+  ],
   "properties": {
     "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
     "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
     "name": { "type": "string", "minLength": 1 },
     "description": { "type": "string" },
+    "goal": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Compact statement of the task the graph performs; part of the global task contract."
+    },
     "units": {
       "type": "array",
       "minItems": 1,
@@ -31,8 +52,108 @@
         "maxEvidenceRefs": { "type": "integer", "minimum": 1 }
       }
     },
-    "permissions": {
+    "globalInvariants": {
       "type": "array",
+      "minItems": 1,
+      "description": "Constraints that must hold for the whole graph run; checked independently of node verdicts.",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "requiredDeliverables": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Outputs the run must produce to count as complete.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "acceptanceTests": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Real or fixture test contracts that decide whether the graph is accepted.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "enum": ["eval-case", "unit-test", "fixture"] },
+          "path": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "authorizationBoundaries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["client", "folder", "network"],
+      "description": "Explicit client, folder and network scope the run is authorized for. Evidence and permissions outside these boundaries are refused.",
+      "properties": {
+        "client": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["scope"],
+          "allOf": [
+            {
+              "if": { "properties": { "scope": { "const": "single-client" } } },
+              "then": { "required": ["clientId"] }
+            },
+            {
+              "if": {
+                "properties": { "scope": { "enum": ["multi-client", "client-agnostic"] } }
+              },
+              "then": { "not": { "required": ["clientId"] } }
+            }
+          ],
+          "properties": {
+            "scope": {
+              "type": "string",
+              "enum": ["single-client", "multi-client", "client-agnostic"]
+            },
+            "clientId": { "type": "string", "minLength": 1 }
+          }
+        },
+        "folder": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["scope"],
+          "allOf": [
+            {
+              "if": { "properties": { "scope": { "enum": ["workspace", "repository"] } } },
+              "then": { "required": ["paths"] }
+            },
+            {
+              "if": { "properties": { "scope": { "const": "system-wide" } } },
+              "then": { "not": { "required": ["paths"] } }
+            }
+          ],
+          "properties": {
+            "scope": {
+              "type": "string",
+              "enum": ["workspace", "repository", "system-wide"]
+            },
+            "paths": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "network": {
+          "type": "string",
+          "enum": ["none", "local-only", "network-local", "cloud"],
+          "description": "Closed network scope. local-only forbids any non-local egress, including cloud model calls."
+        }
+      }
+    },
+    "permissions": {
+      "description": "Closed set of permissions granted to this graph; unit capabilities must be covered by them.",
+      "type": "array",
+      "minItems": 0,
       "items": {
         "type": "string",
         "enum": [
@@ -76,7 +197,10 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       }
     },
-    "contentHash": { "type": "string", "pattern": "^[a-z0-9-]+:[0-9a-f]{8,128}$" }
+    "contentHash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
   },
   "definitions": {
     "node": {

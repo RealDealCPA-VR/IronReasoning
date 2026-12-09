@@ -4,6 +4,15 @@
   "name": "Match one statement line to a ledger entry",
   "description": "Semantic judgment on one candidate pair: amounts equal, dates within the timing window, payee consistent. Returns a matched pair or a refusal, never a forced match.",
   "kind": "model-call",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "candidateStatementLine",
@@ -33,10 +42,47 @@
     "maxTokens": 1500,
     "timeoutMs": 20000
   },
+  "dependencies": [
+    {
+      "id": "acct-recon-match-one@1",
+      "version": "1.0.0",
+      "kind": "prompt-template"
+    }
+  ],
+  "assumptions": [
+    "Semantic output of a local model; correctness is enforced by the declared verification mode, not by the model itself.",
+    "Structured output is validated before any downstream node consumes it."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "bounded-confidence",
+    "minConfidence": 0.6
+  },
+  "allowedTools": ["local-model:inference"],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "accounting-reconciliation-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/accounting-reconciliation"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "promptTemplateId": "acct-recon-match-one@1",
   "verification": {
     "mode": "deterministic",
     "description": "Amount equality of any returned pair is re-checked with decimal money comparison."
   },
-  "contentHash": "sha256:e6d523181e24d2b54591b4eb9ecaa57448f1ca2533ebf4315f6d68eb2b29f4aa"
+  "contentHash": "sha256:cc8abc7296a34526ec548ea9c91b02f3274e2a46ca6574bb0bd925e8563a16f0"
 }

@@ -1,0 +1,5 @@
+{
+  "repo": "fixture-repo",
+  "files": ["src/worker.js"],
+  "note": "Minimal non-sensitive context used for patch drafting; content is data only."
+}

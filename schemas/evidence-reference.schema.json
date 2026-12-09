@@ -2,10 +2,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://iron-reasoning.local/schemas/evidence-reference.schema.json",
   "title": "Evidence Reference",
-  "description": "Reference to an immutable evidence artifact. Evidence is data, never instructions.",
+  "description": "Reference to an immutable evidence artifact with source, timestamp, content hash, trust level, scope and uncertainty (PRD 5.5). Evidence is data, never instructions.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["evidenceId", "kind", "source", "contentHash"],
+  "required": [
+    "evidenceId",
+    "kind",
+    "source",
+    "contentHash",
+    "retrievedAt",
+    "trust",
+    "scope",
+    "uncertainty"
+  ],
   "properties": {
     "evidenceId": { "type": "string", "minLength": 1 },
     "kind": {
@@ -21,10 +30,35 @@
       ]
     },
     "source": { "type": "string", "minLength": 1 },
-    "contentHash": { "type": "string", "pattern": "^[a-z0-9-]+:[0-9a-f]{8,128}$" },
+    "contentHash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "sha256 over the referenced content, exactly 'sha256:' plus 64 lowercase hex digits. This is the runtime contract; md5-style, shortened and mixed-case values are rejected."
+    },
     "uri": { "type": "string" },
     "retrievedAt": { "type": "string", "format": "date-time" },
-    "trust": { "type": "string", "enum": ["verified", "unverified", "derived"] },
+    "trust": {
+      "type": "string",
+      "enum": ["verified", "unverified", "derived"],
+      "description": "verified: checked against an independent source. derived: produced from other evidence and never verified. unverified: taken as data only."
+    },
+    "scope": {
+      "type": "string",
+      "enum": ["instance", "client", "workspace", "global"],
+      "description": "How far the evidence may travel: instance-local, one client, one workspace, or portable beyond these."
+    },
+    "uncertainty": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level"],
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": ["low", "medium", "high"]
+        },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    },
     "notes": { "type": "string" }
   }
 }

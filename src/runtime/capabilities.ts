@@ -36,6 +36,14 @@ export interface Capability {
   readonly version: string;
   /** Canonical JSON-serializable input. */
   readonly inputSchemaHint?: string;
+  /**
+   * Names of the fields this capability's output envelope carries, when the
+   * output is a named record. Optional: capabilities with opaque or
+   * primitive outputs declare none, and downstream compiled slots then
+   * receive the whole output. Compiled graphs use this metadata to select
+   * downstream slot values deterministically.
+   */
+  readonly outputs?: readonly string[];
   run(input: unknown): unknown;
 }
 
@@ -168,7 +176,13 @@ export function assertMoneyInvariant(parts: readonly Money[], total: Money): voi
  * keys and unsupported prototypes are rejected before any field value is
  * read.
  */
-const CAPABILITY_FIELDS: readonly string[] = ["name", "version", "run", "inputSchemaHint"];
+const CAPABILITY_FIELDS: readonly string[] = [
+  "name",
+  "version",
+  "run",
+  "inputSchemaHint",
+  "outputs",
+];
 
 function assertNotProxy(value: unknown, label: string): void {
   // Checked before every other reflective operation: each Proxy internal
@@ -190,6 +204,84 @@ function readOwnField(cap: object, field: string): { present: boolean; value: un
     );
   }
   return { present: true, value: d.value };
+}
+
+/**
+ * Descriptor-safe validation and copying of a capability's `outputs` array.
+ *
+ * The array is proved inert BEFORE any element or property is read: a Proxy
+ * is rejected with `types.isProxy` (a non-executing internal-slot check),
+ * and only then are own descriptors consulted. No property is ever read
+ * through ordinary access, so no getter fires and no Proxy trap can run --
+ * the Proxy rejection happens first, so it cannot even be reached.
+ *
+ * Rejected: Proxy arrays, arrays whose `length` is an accessor or not a
+ * non-negative integer, sparse arrays (holes), extra own string properties
+ * beyond `length` and canonical element indices, any symbol-keyed own
+ * property, accessor elements, and non-string / empty / duplicate
+ * elements. Copying reads each element off its own data descriptor into a
+ * fresh frozen array; the caller's array is never retained.
+ */
+function validateAndCopyOutputs(capName: string, value: unknown): readonly string[] {
+  assertNotProxy(value, `capability ${capName} outputs`);
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(
+      `capability ${capName} outputs must be a non-empty array of unique non-empty strings ` +
+        "when present",
+    );
+  }
+  const lenDesc = Object.getOwnPropertyDescriptor(value, "length");
+  if (
+    lenDesc === undefined ||
+    lenDesc.get !== undefined ||
+    lenDesc.set !== undefined ||
+    !("value" in lenDesc) ||
+    typeof lenDesc.value !== "number" ||
+    !Number.isInteger(lenDesc.value) ||
+    lenDesc.value < 0
+  ) {
+    throw new Error(`capability ${capName} outputs must have a plain integer length`);
+  }
+  const len = lenDesc.value;
+  if (Object.getOwnPropertySymbols(value).length > 0) {
+    throw new Error(`capability ${capName} outputs must not have symbol-keyed properties`);
+  }
+  // Every own string property must be `length` or a canonical array index
+  // below len; anything else (including "0e0", "01" or an index at/above
+  // len) is an extra property and is rejected without being read.
+  for (const own of Object.getOwnPropertyNames(value)) {
+    if (own === "length") continue;
+    const idx = Number(own);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= len || String(idx) !== own) {
+      throw new Error(`capability ${capName} outputs has unexpected own property "${own}"`);
+    }
+  }
+  const seen = new Set<string>();
+  const copy: string[] = [];
+  for (let i = 0; i < len; i++) {
+    const d = Object.getOwnPropertyDescriptor(value, i);
+    if (d === undefined) {
+      throw new Error(`capability ${capName} outputs must be dense; element ${i} is a hole`);
+    }
+    if (d.get !== undefined || d.set !== undefined || !("value" in d)) {
+      throw new Error(
+        `capability ${capName} outputs element ${i} must be a data property; accessors are rejected`,
+      );
+    }
+    const o = d.value;
+    if (typeof o !== "string" || o.length === 0) {
+      throw new Error(
+        `capability ${capName} outputs must be a non-empty array of unique non-empty strings ` +
+          "when present",
+      );
+    }
+    if (seen.has(o)) {
+      throw new Error(`capability ${capName} outputs must not contain duplicates (got "${o}")`);
+    }
+    seen.add(o);
+    copy.push(o);
+  }
+  return Object.freeze(copy);
 }
 
 /**
@@ -297,6 +389,7 @@ const moneyOps: Record<string, Capability> = {
     name: "money.add",
     version: "1.0.0",
     inputSchemaHint: '{"a": Money, "b": Money}',
+    outputs: ["sum"],
     run(input) {
       const { a, b } = input as { a: Money; b: Money };
       return { sum: moneyAdd(a, b) };
@@ -306,6 +399,7 @@ const moneyOps: Record<string, Capability> = {
     name: "money.subtract",
     version: "1.0.0",
     inputSchemaHint: '{"a": Money, "b": Money}',
+    outputs: ["difference"],
     run(input) {
       const { a, b } = input as { a: Money; b: Money };
       return { difference: moneySubtract(a, b) };
@@ -315,6 +409,7 @@ const moneyOps: Record<string, Capability> = {
     name: "money.invariant",
     version: "1.0.0",
     inputSchemaHint: '{"parts": Money[], "total": Money}',
+    outputs: ["ok"],
     run(input) {
       const { parts, total } = input as { parts: Money[]; total: Money };
       assertMoneyInvariant(parts, total);
@@ -359,6 +454,7 @@ export class CapabilityRegistry {
     const versionField = readOwnField(cap, "version");
     const runField = readOwnField(cap, "run");
     const hintField = readOwnField(cap, "inputSchemaHint");
+    const outputsField = readOwnField(cap, "outputs");
     const name = nameField.value;
     if (typeof name !== "string" || name.length === 0) {
       throw new Error("capability name must be a non-empty string");
@@ -379,18 +475,33 @@ export class CapabilityRegistry {
           `(got ${typeof hintField.value})`,
       );
     }
+    if (outputsField.present && outputsField.value !== undefined) {
+      // Descriptor-safe: proves the array inert (no Proxy, no accessors,
+      // no holes, no extra keys) and copies it without ever invoking a
+      // getter or Proxy trap. See validateAndCopyOutputs.
+      validateAndCopyOutputs(name, outputsField.value);
+    }
     if (this.sealed) throw new Error(`registry sealed; cannot register ${name}`);
     const key = `${name}@${version}`;
     if (this.caps.has(key)) throw new Error(`duplicate capability ${key}`);
     assertNotProxy(runField.value, `capability ${name} run`);
     assertSafeFunctionOwnState(runField.value as object, `capability ${name} run`);
     const run = Object.freeze(runField.value as unknown as Capability["run"]);
+    // Copied, never retained by reference: the caller could mutate its own
+    // array after registration and silently change what downstream compiled
+    // slots select. validateAndCopyOutputs builds a fresh frozen array off
+    // own data descriptors; the caller's array is never touched again.
+    const outputs =
+      outputsField.present && outputsField.value !== undefined
+        ? validateAndCopyOutputs(name, outputsField.value)
+        : undefined;
     const snapshot: Capability = Object.freeze({
       name,
       version,
       ...(hintField.present && hintField.value !== undefined
         ? { inputSchemaHint: hintField.value as string }
         : {}),
+      ...(outputs !== undefined ? { outputs } : {}),
       run,
     });
     // Freeze the caller's object as well: any later attempt to reassign

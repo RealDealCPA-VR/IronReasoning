@@ -12,7 +12,7 @@ function unit(
   kind: PersistedReasoningUnit["kind"] = "deterministic",
   outputs: PersistedReasoningUnit["outputs"] = [],
 ): PersistedReasoningUnit {
-  return {
+  const base = {
     id,
     version: "1.0.0",
     name: id,
@@ -20,6 +20,27 @@ function unit(
     inputs: [],
     outputs,
     limits: { maxSteps: 1, maxTokens: 1, timeoutMs: 1 },
+  };
+  return {
+    ...base,
+    schemaVersion: "1.0.0",
+    provenance: { origin: "authored", recordedAt: "2026-12-06T00:00:00Z" },
+    owner: { name: "t" },
+    scope: "portable",
+    dependencies: [],
+    assumptions: ["test fixture"],
+    evidenceFreshness: { maxAgeSeconds: 0, onStale: "block" },
+    uncertaintyPolicy: { mode: "deterministic-exact", minConfidence: 1 },
+    allowedTools: [],
+    sideEffects: { classification: "none", approvalRequired: false },
+    testReferences: [{ id: "t", kind: "fixture" }],
+    lifecycle: {
+      state: "draft",
+      createdAt: "2026-12-06T00:00:00Z",
+      updatedAt: "2026-12-06T00:00:00Z",
+    },
+    performance: [],
+    contentHash: "sha256:" + "0".repeat(64),
   } as PersistedReasoningUnit;
 }
 
@@ -43,9 +64,26 @@ function bundle(
     id: "cycle-fixture",
     version: "1.0.0",
     name: "cycle-fixture",
+    goal: "test",
     units: nodes,
     edges,
     limits: { maxTotalSteps: 10, maxTotalTokens: 10, maxWallClockMs: 1_000, maxEvidenceRefs: 10 },
+    globalInvariants: ["test"],
+    requiredDeliverables: [{ name: "x" }],
+    acceptanceTests: [{ id: "t", kind: "fixture" }],
+    authorizationBoundaries: {
+      client: { scope: "client-agnostic" },
+      folder: { scope: "workspace" },
+      network: "local-only",
+    },
+    permissions: [],
+    verification: { required: true },
+    lifecycle: {
+      state: "draft",
+      createdAt: "2026-12-06T00:00:00Z",
+      updatedAt: "2026-12-06T00:00:00Z",
+    },
+    contentHash: "sha256:" + "1".repeat(64),
   };
   return { graph, units };
 }
@@ -259,6 +297,24 @@ describe("only the unique declared loop feedback edge is exempt", () => {
     const issues = await validateArtifacts(
       loopBundle([{ from: "exit", to: "loop", kind: "control" }]),
     );
+    expect(codes(issues)).toContain("DEPENDENCY_CYCLE");
+  });
+
+  it("a control self edge on the loop node is a cycle, not its exit or feedback", async () => {
+    // The loop unit itself outputs "continue", so a naive exit rule would
+    // elect the loop as its own exit and excuse its self edge as feedback.
+    const b = bundle(
+      [node("loop", "u-loop", { isBoundedLoop: true, maxIterations: 5 }), node("body", "u-body")],
+      [
+        { from: "loop", to: "body", kind: "data" },
+        { from: "loop", to: "loop", kind: "control" },
+      ],
+      [
+        unit("u-loop", "bounded-loop", [{ name: "continue", type: "boolean", required: false }]),
+        unit("u-body"),
+      ],
+    );
+    const issues = await validateArtifacts(b);
     expect(codes(issues)).toContain("DEPENDENCY_CYCLE");
   });
 });

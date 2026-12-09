@@ -7,7 +7,7 @@ This repository is a scaffold. Contracts, schemas, validation and safe skeletal 
 ## What is enforced today
 
 1. Schema-definition validation: `npm run schema:validate` validates the JSON Schema definitions themselves (reasoning units, graphs, evidence references, ledger records and eval cases) against AJV. This checks the schemas, not artifact instances.
-2. Artifact-instance validation: semantic checks on each graph bundle's instances — unit and version resolution, edge endpoint and port checks, port type equality, required input coverage, capability and permission consistency, loop semantics, content-hash format, and compilation through the current compiler where the shapes are representable. This validates actual artifact contents, not just their JSON shape (`npm run artifacts:validate`).
+2. Artifact-instance validation: semantic checks on each graph bundle's instances — unit and version resolution, edge endpoint and port checks, port type equality, required input coverage, capability and permission consistency, loop semantics, content-hash format, and compilation through the current compiler where the shapes are representable. Bundles loaded from disk also re-hash each fixture file a graph evidence entry references and fail on drift between the file bytes and the declared hash. This validates actual artifact contents, not just their JSON shape (`npm run artifacts:validate`).
 3. Deterministic compilation: structure, references, types, limits, bounded loops and cycles are checked fail-closed.
 4. In-memory append-only ledger with a hash chain; local-only egress refusal in the routing module; fail-closed policy and feature flags.
 5. Deterministic money capabilities (typed decimals) and the matching eval fixture in `graphs/library/`.
@@ -27,7 +27,7 @@ This repository is a scaffold: it provides the package layout, schemas, typed co
 
 1. `src/` — typed domain types, schema loader, registry, compiler, runtime, capabilities, verifier, ledger, retrieval, routing, distillation, optimizer, evaluation and policy modules.
 2. `schemas/` — AJV-compatible JSON Schemas for reasoning units, graphs, evidence references, run ledger records and evaluation cases. A combined `schemas/schema.json` plus the individual schemas ship in the package and are importable through the `iron-reasoning/schemas/schema.json` and `iron-reasoning/schemas/*.schema.json` export subpaths; library graph artifacts are importable through `iron-reasoning/graphs/*`. These exports expose data files for validation and inspection; they add no execution.
-3. `graphs/library/` — example artifacts: an accounting reconciliation and a memory-leak diagnosis.
+3. `graphs/library/` — example artifacts: an accounting reconciliation and a memory-leak diagnosis, each with non-sensitive fixture files whose hashes are byte-verified by the test suite.
 4. `docs/` — architecture overview, ADRs, threat model, benchmark plan, roadmap and operating limits.
 5. `tests/` — Vitest suites covering scaffold behavior.
 

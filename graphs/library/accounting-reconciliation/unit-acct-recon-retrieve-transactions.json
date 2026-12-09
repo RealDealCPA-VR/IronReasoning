@@ -4,6 +4,15 @@
   "name": "Retrieve outstanding transactions",
   "description": "Collects uncleared statement lines and open ledger entries inside the validated period. Output feeds the timing-difference matcher.",
   "kind": "model-call",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "statementLines",
@@ -30,11 +39,53 @@
     "maxTokens": 4000,
     "timeoutMs": 30000
   },
+  "dependencies": [
+    {
+      "id": "lexical.search",
+      "version": "1.0.0",
+      "kind": "capability"
+    },
+    {
+      "id": "acct-recon-retrieve-transactions@1",
+      "version": "1.0.0",
+      "kind": "prompt-template"
+    }
+  ],
+  "assumptions": [
+    "Semantic output of a local model; correctness is enforced by the declared verification mode, not by the model itself.",
+    "Structured output is validated before any downstream node consumes it."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 86400,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "bounded-confidence",
+    "minConfidence": 0.6
+  },
+  "allowedTools": ["local-model:inference"],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "accounting-reconciliation-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/accounting-reconciliation"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "requiredCapabilities": ["lexical.search"],
   "promptTemplateId": "acct-recon-retrieve-transactions@1",
   "verification": {
     "mode": "deterministic",
     "description": "Every returned line must carry an evidence reference to a source row."
   },
-  "contentHash": "sha256:15dcf781982ae84a829623e0620d5eb4d4bf9b33ea7e051843b6740ca3b93f41"
+  "contentHash": "sha256:5697745db842b62a23345b0411bcc243d84807b0b1d25cff6e95a6fe867b60f8"
 }

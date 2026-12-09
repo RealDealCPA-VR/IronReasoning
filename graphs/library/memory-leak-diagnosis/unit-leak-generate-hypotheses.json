@@ -4,6 +4,15 @@
   "name": "Generate competing hypotheses",
   "description": "Produces candidate causes for the isolated growth: unbounded caches, listener accumulation, detached DOM, native allocations. Each hypothesis names the evidence that would confirm or refute it.",
   "kind": "model-call",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "suspects",
@@ -28,10 +37,47 @@
     "maxTokens": 4000,
     "timeoutMs": 30000
   },
+  "dependencies": [
+    {
+      "id": "leak-generate-hypotheses@1",
+      "version": "1.0.0",
+      "kind": "prompt-template"
+    }
+  ],
+  "assumptions": [
+    "Semantic output of a local model; correctness is enforced by the declared verification mode, not by the model itself.",
+    "Structured output is validated before any downstream node consumes it."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 86400,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "bounded-confidence",
+    "minConfidence": 0.6
+  },
+  "allowedTools": ["local-model:inference"],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "memory-leak-diagnosis-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/memory-leak-diagnosis"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "promptTemplateId": "leak-generate-hypotheses@1",
   "verification": {
     "mode": "global-check",
     "description": "Graph-level check: every hypothesis carries at least one discriminating test reference before entering the sandbox loop."
   },
-  "contentHash": "sha256:6f9e41d2707814f7155acf535452587667dad0583664fcf184218cfa58806f10"
+  "contentHash": "sha256:baa9a708e0ed409132b44db1de914d3fc74ec4670892bbd0a34b335ad80c030a"
 }

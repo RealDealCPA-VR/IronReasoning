@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "name": "Accounting reconciliation",
   "description": "Explains the discrepancy between a statement balance and the ledger balance. Validates period and basis, computes the difference deterministically, matches timing differences under a bounded loop, investigates what remains and re-checks the invariant. Returns evidence and a proposed correction; it never posts entries.",
+  "goal": "Explain the discrepancy between the statement balance and the ledger balance for the declared period and basis, and return evidence and a proposed correction. The graph never posts entries.",
   "units": [
     {
       "nodeId": "validate-period",
@@ -245,23 +246,89 @@
     "maxWallClockMs": 120000,
     "maxEvidenceRefs": 50
   },
-  "permissions": ["local-read", "capability:money", "capability:retrieval"],
+  "globalInvariants": [
+    "recorded plus the computed difference equals expected for the declared period and basis",
+    "the sum of matched and unresolved amounts equals the computed difference",
+    "no ledger entries are posted by this graph",
+    "every hypothesis names its supporting evidence"
+  ],
+  "requiredDeliverables": [
+    {
+      "name": "difference",
+      "description": "The computed statement-minus-ledger difference."
+    },
+    {
+      "name": "matchedPairs",
+      "description": "Timing differences matched under the bounded loop."
+    },
+    {
+      "name": "hypotheses",
+      "description": "Candidate explanations for what remains unmatched, each naming its evidence."
+    },
+    {
+      "name": "unresolved",
+      "description": "Whether unmatched items remain after investigation."
+    },
+    {
+      "name": "balanced",
+      "description": "Result of the independent reconciliation invariant check."
+    },
+    {
+      "name": "report",
+      "description": "The assembled reconciliation report with evidence references."
+    }
+  ],
+  "acceptanceTests": [
+    {
+      "id": "acct-recon-compute-difference-fixture",
+      "kind": "eval-case",
+      "path": "graphs/library/accounting-reconciliation/eval-case-compute-difference.json"
+    },
+    {
+      "id": "accounting-reconciliation-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/accounting-reconciliation"
+    }
+  ],
+  "authorizationBoundaries": {
+    "client": {
+      "scope": "client-agnostic"
+    },
+    "folder": {
+      "scope": "workspace",
+      "paths": ["graphs/library/accounting-reconciliation"]
+    },
+    "network": "local-only"
+  },
+  "permissions": ["local-read", "network-local-model", "capability:money", "capability:retrieval"],
   "evidence": [
     {
       "evidenceId": "evidence-statement-2026-09",
       "kind": "document",
-      "source": "local://fixtures/statement-2026-09",
-      "contentHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "source": "fixtures/statement-2026-09.ndjson",
+      "contentHash": "sha256:b8eed1551af97a39b9b938301f5e0d999e48c5dfeeb84df73501e7431136219d",
+      "retrievedAt": "2026-12-06T00:00:00Z",
       "trust": "verified",
-      "notes": "Fixture: bank statement extract for September 2026; hash refers to content outside this repository."
+      "scope": "workspace",
+      "uncertainty": {
+        "level": "low",
+        "reason": "The contentHash is sha256 of the shipped fixture file's bytes, re-verified by automated validation."
+      },
+      "notes": "Fixture: bank statement extract for September 2026, shipped at this path; the hash covers the file bytes."
     },
     {
       "evidenceId": "evidence-ledger-2026-09",
       "kind": "database-row",
-      "source": "local://fixtures/ledger-2026-09",
-      "contentHash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "source": "fixtures/ledger-2026-09.ndjson",
+      "contentHash": "sha256:f89038c2ddc6760ec320de07195227d1571dce2ea866df85729c46e0a91a5091",
+      "retrievedAt": "2026-12-06T00:00:00Z",
       "trust": "verified",
-      "notes": "Fixture: cash-account ledger extract for September 2026."
+      "scope": "workspace",
+      "uncertainty": {
+        "level": "low",
+        "reason": "The contentHash is sha256 of the shipped fixture file's bytes, re-verified by automated validation."
+      },
+      "notes": "Fixture: cash-account ledger extract for September 2026, shipped at this path; the hash covers the file bytes."
     }
   ],
   "verification": {
@@ -273,5 +340,5 @@
     "createdAt": "2026-12-06T00:00:00Z",
     "updatedAt": "2026-12-06T00:00:00Z"
   },
-  "contentHash": "sha256:bb3b4005bce59d80af92e4c95155ce01c7978f33f7f5d57e06c85c29b7b8923e"
+  "contentHash": "sha256:4cf8057c3cc0b67f2d9819aff56c6859b19cca6173c42b220d0f6801b566c2de"
 }

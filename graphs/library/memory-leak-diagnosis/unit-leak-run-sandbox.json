@@ -4,6 +4,15 @@
   "name": "Execute sandbox tests",
   "description": "Bounded loop over the test plan. Each iteration runs one discriminating test in a sandbox. Body is leak-run-one; exit condition is leak-run-exit.",
   "kind": "bounded-loop",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "testPlan",
@@ -23,9 +32,39 @@
     "maxTokens": 12000,
     "timeoutMs": 300000
   },
+  "dependencies": [],
+  "assumptions": [
+    "Iteration is capped by the graph node's maxIterations; the body is re-entered only while the exit condition holds."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "deterministic-exact",
+    "minConfidence": 1
+  },
+  "allowedTools": [],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "memory-leak-diagnosis-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/memory-leak-diagnosis"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "verification": {
     "mode": "deterministic",
-    "description": "Iteration count capped by the graph node (10); scheduler aborts beyond it."
+    "description": "Iteration metadata is carried in the compiled artifact only; compiled execution refuses bounded loops, so this unit has no runtime loop enforcement of its own."
   },
-  "contentHash": "sha256:dda2ee30c785f1d5e7f0b29cc7f34fb68df65fcb343985e6f11063843d83f179"
+  "contentHash": "sha256:e955bd8a92244075534e5717dcee5005587c5d70bc6bce7c4802934f3c576575"
 }

@@ -27,6 +27,14 @@ export interface EvidenceReference {
   readonly capturedAt?: string;
   /** Classification of content risk; "untrusted" content is data-only. */
   readonly trust: "trusted" | "untrusted";
+  /**
+   * How far the evidence may travel (PRD 5.5): instance-local, one client,
+   * one workspace, or portable beyond these. Preserved from the persisted
+   * artifact instead of discarded.
+   */
+  readonly scope?: "instance" | "client" | "workspace" | "global";
+  /** Declared uncertainty of the evidence (PRD 5.5), preserved from the artifact. */
+  readonly uncertainty?: { readonly level: "low" | "medium" | "high"; readonly reason?: string };
 }
 
 /**

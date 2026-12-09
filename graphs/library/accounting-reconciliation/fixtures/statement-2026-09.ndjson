@@ -1,0 +1,4 @@
+{"lineId":"ST-2026-09-001","postedAt":"2026-09-03","description":"ACH debit - office supplies","amount":"-120.00"}
+{"lineId":"ST-2026-09-002","postedAt":"2026-09-09","description":"Card payment - software subscription","amount":"-89.00"}
+{"lineId":"ST-2026-09-003","postedAt":"2026-09-15","description":"Deposit - client payment","amount":"5200.00"}
+{"lineId":"ST-2026-09-004","postedAt":"2026-09-28","description":"Bank fee","amount":"-25.00"}

@@ -4,6 +4,15 @@
   "name": "Match timing differences",
   "description": "Bounded loop over outstanding items. Each iteration pairs one statement line with one ledger entry and removes confirmed timing differences. Body and exit condition are wired as control edges in the graph: acct-recon-match-one is the body, fed one candidate element per iteration; acct-recon-match-exit decides continuation.",
   "kind": "bounded-loop",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "outstandingTransactions",
@@ -33,9 +42,39 @@
     "maxTokens": 8000,
     "timeoutMs": 120000
   },
+  "dependencies": [],
+  "assumptions": [
+    "Iteration is capped by the graph node's maxIterations; the body is re-entered only while the exit condition holds."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "deterministic-exact",
+    "minConfidence": 1
+  },
+  "allowedTools": [],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "accounting-reconciliation-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/accounting-reconciliation"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "verification": {
     "mode": "deterministic",
     "description": "Iteration count is capped by the graph node (25); the scheduler aborts beyond it."
   },
-  "contentHash": "sha256:4ad4b78e966024187cab581b1dbdfe26deb0ccfceb8fc6f578f08f9d2b439d1b"
+  "contentHash": "sha256:a3f8a728267f7c42f221b818da0fbb749e604aeb9d34684f34ec7aa91083cb87"
 }

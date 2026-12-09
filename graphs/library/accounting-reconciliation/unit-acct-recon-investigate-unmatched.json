@@ -4,6 +4,15 @@
   "name": "Investigate unmatched items",
   "description": "Generates candidate explanations for what remains unmatched: unposted fees, duplicates, cutoff errors, missing entries. Each hypothesis must name its evidence. Reports unresolved items rather than inventing a balancing entry.",
   "kind": "model-call",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "unmatchedStatement",
@@ -38,10 +47,47 @@
     "maxTokens": 6000,
     "timeoutMs": 60000
   },
+  "dependencies": [
+    {
+      "id": "acct-recon-investigate-unmatched@1",
+      "version": "1.0.0",
+      "kind": "prompt-template"
+    }
+  ],
+  "assumptions": [
+    "Semantic output of a local model; correctness is enforced by the declared verification mode, not by the model itself.",
+    "Structured output is validated before any downstream node consumes it."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "bounded-confidence",
+    "minConfidence": 0.6
+  },
+  "allowedTools": ["local-model:inference"],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "accounting-reconciliation-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/accounting-reconciliation"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "promptTemplateId": "acct-recon-investigate-unmatched@1",
   "verification": {
     "mode": "global-check",
     "description": "Graph-level check: the sum of explained differences plus unresolved amount must equal the computed difference."
   },
-  "contentHash": "sha256:36e7c6914fcebe7e6057ca23b95ee3f79dfe7c3963f6be7e515138cf7b57151c"
+  "contentHash": "sha256:5a19a58ddfa90ca8a6fb5789160b669c3a90991ca14d78cdd3b389ece326e42d"
 }

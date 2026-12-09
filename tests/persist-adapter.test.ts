@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadGraphDirectory } from "../src/artifacts/semantic-validator.js";
+import { compileGraph } from "../src/compiler/compile.js";
 import { evaluateMetric } from "../src/eval/index.js";
 import {
   PersistedShapeError,
@@ -9,7 +10,12 @@ import {
   persistedGraphToCompileInput,
   persistedLedgerRecordToRuntime,
 } from "../src/domain/persist-adapter.js";
-import type { PersistedEvalCheck, PersistedLedgerRecord } from "../src/domain/persisted.js";
+import type {
+  PersistedEvalCheck,
+  PersistedGraph,
+  PersistedLedgerRecord,
+} from "../src/domain/persisted.js";
+import type { CompileError } from "../src/compiler/compile.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const LIBRARY = join(ROOT, "graphs", "library");
@@ -19,6 +25,52 @@ function lib(name: string) {
 }
 
 describe("persistedGraphToCompileInput loop lowering", () => {
+  it("propagates graph.permissions into graphPermissions verbatim", () => {
+    const bundle = lib("accounting-reconciliation");
+    const result = persistedGraphToCompileInput(bundle.graph, bundle.units);
+    expect(result.ok).toBe(true);
+    // Exact propagation: the persisted graph's authorization set rides into
+    // the compile input element for element (reviewer finding 2).
+    expect(result.input!.graphPermissions).toEqual([...bundle.graph.permissions]);
+    expect(result.input!.graphPermissions).toHaveLength(bundle.graph.permissions.length);
+  });
+
+  it("compiled artifacts retain the graph's permissions and hash them", async () => {
+    const bundle = lib("accounting-reconciliation");
+    const withPerms = persistedGraphToCompileInput(bundle.graph, bundle.units);
+    expect(withPerms.ok).toBe(true);
+    const stripped: PersistedGraph = { ...bundle.graph, permissions: [] };
+    const without = persistedGraphToCompileInput(stripped, bundle.units);
+    expect(without.ok).toBe(true);
+
+    const compiled = await compileGraph(withPerms.input!);
+    // The artifact carries the graph's authorization set...
+    expect(compiled.permissions).toEqual([...withPerms.input!.graphPermissions!].sort());
+    // ...and the set is part of the hashed artifact: removing it changes
+    // the contentHash.
+    const bare = await compileGraph(without.input!);
+    expect(compiled.contentHash).not.toBe(bare.contentHash);
+    // Runtime behavior: runCompiled authorizes from the artifact, so a
+    // model-permission graph compiles with its grants intact and a graph
+    // without them compiles with an empty set.
+    expect(withPerms.input!.graphPermissions!.length).toBeGreaterThan(0);
+    expect(bare.permissions).toEqual([]);
+  });
+
+  it("an unknown permission in the propagated set is rejected by the compiler", async () => {
+    const bundle = lib("accounting-reconciliation");
+    const forged = {
+      ...bundle.graph,
+      permissions: [...bundle.graph.permissions, "not-a-real-permission"],
+    } as PersistedGraph;
+    const result = persistedGraphToCompileInput(forged, bundle.units);
+    expect(result.ok).toBe(true);
+    await expect(compileGraph(result.input!)).rejects.toMatchObject({
+      name: "CompileError",
+      code: "UNKNOWN_PERMISSION",
+    } satisfies Partial<CompileError>);
+  });
+
   it("memory-leak: loop body is the real body and exit units, derived from body-feed rules, deduplicated", () => {
     const bundle = lib("memory-leak-diagnosis");
     const result = persistedGraphToCompileInput(bundle.graph, bundle.units);
@@ -46,14 +98,61 @@ describe("persistedGraphToCompileInput loop lowering", () => {
     expect(loops[0]!.conditionNodeId).toBe("match-exit");
   });
 
-  it("drops only edges that carry no input slot, and reports how many", () => {
+  it("preserves every edge: dependency-only edges keep order, slotted data edges keep slots", () => {
     const leak = lib("memory-leak-diagnosis");
-    // control edges (2) + the unnamed run-sandbox->run-one element feed (1)
-    // + the unnamed collect-metrics->generate-hypotheses evidence edge (1)
-    expect(persistedGraphToCompileInput(leak.graph, leak.units).droppedEdges).toBe(4);
+    const result = persistedGraphToCompileInput(leak.graph, leak.units);
+    expect(result.ok).toBe(true);
+    // Every graph edge survives: 15 total, 11 slotted + 4 dependency-only
+    // (2 control + the unnamed run-sandbox->run-one element feed + the
+    // unnamed collect-metrics->generate-hypotheses evidence edge).
+    expect(result.input!.edges).toHaveLength(leak.graph.edges.length);
+    const depOnly = result.input!.edges.filter((e) => e.inputIndex === undefined);
+    expect(depOnly).toHaveLength(4);
+    expect(depOnly).toEqual(
+      expect.arrayContaining([
+        { from: "run-sandbox", to: "run-exit" },
+        { from: "run-exit", to: "run-sandbox" },
+        { from: "run-sandbox", to: "run-one" },
+        { from: "collect-metrics", to: "generate-hypotheses" },
+      ]),
+    );
+    // Slotted data edges still resolve their input slot.
+    expect(result.input!.edges).toContainEqual({
+      from: "collect-metrics",
+      to: "isolate-growth",
+      inputIndex: 0,
+    });
+
     const recon = lib("accounting-reconciliation");
+    const reconResult = persistedGraphToCompileInput(recon.graph, recon.units);
+    expect(reconResult.ok).toBe(true);
+    expect(reconResult.input!.edges).toHaveLength(recon.graph.edges.length);
+    const reconDepOnly = reconResult.input!.edges.filter((e) => e.inputIndex === undefined);
     // control edges (4) + the unnamed evidence edge into match-timing (1)
-    expect(persistedGraphToCompileInput(recon.graph, recon.units).droppedEdges).toBe(5);
+    expect(reconDepOnly).toHaveLength(5);
+    expect(reconDepOnly.every((e) => !("inputIndex" in e) || e.inputIndex === undefined)).toBe(
+      true,
+    );
+  });
+
+  it("a persisted control-only edge is preserved AND orders its source before its target", async () => {
+    const leak = lib("memory-leak-diagnosis");
+    const lowered = persistedGraphToCompileInput(leak.graph, leak.units);
+    expect(lowered.ok).toBe(true);
+    // The control edge run-sandbox -> run-exit (dependency-only) survived
+    // lowering; compiling the lowered input must order the source strictly
+    // before the target.
+    expect(lowered.input!.edges).toContainEqual({ from: "run-sandbox", to: "run-exit" });
+    const compiled = await compileGraph(lowered.input!);
+    const order = new Map(compiled.nodes.map((n) => [n.id, n.order]));
+    expect(order.get("run-sandbox")!).toBeLessThan(order.get("run-exit")!);
+    // The unnamed evidence edge collect-metrics -> generate-hypotheses
+    // orders its source before its target too.
+    expect(lowered.input!.edges).toContainEqual({
+      from: "collect-metrics",
+      to: "generate-hypotheses",
+    });
+    expect(order.get("collect-metrics")!).toBeLessThan(order.get("generate-hypotheses")!);
   });
 
   it("refuses to lower a node whose unit is missing", () => {
@@ -138,5 +237,44 @@ describe("money-equals mapping stays semantically correct", () => {
     expect(evaluateMetric(metric, { difference: "201.00" }).passed).toBe(false);
     expect(evaluateMetric(metric, { difference: "not-a-number" }).passed).toBe(false);
     expect(evaluateMetric(metric, {}).passed).toBe(false);
+  });
+});
+
+describe("persistedEvidenceToRuntime", () => {
+  it("maps kind, trust and preserves scope and uncertainty", async () => {
+    const { persistedEvidenceToRuntime } = await import("../src/domain/persist-adapter.js");
+    const runtime = persistedEvidenceToRuntime({
+      evidenceId: "ev-1",
+      kind: "document",
+      source: "ledger://2026/apr",
+      contentHash: "sha256:" + "a".repeat(64),
+      retrievedAt: "2026-12-06T00:00:00Z",
+      trust: "verified",
+      scope: "client",
+      uncertainty: { level: "medium", reason: "single sample" },
+    });
+    expect(runtime.id).toBe("ev-1");
+    expect(runtime.kind).toBe("document");
+    expect(runtime.trust).toBe("trusted");
+    expect(runtime.scope).toBe("client");
+    expect(runtime.uncertainty).toEqual({ level: "medium", reason: "single sample" });
+  });
+
+  it("refuses persisted kinds with no runtime equivalent", async () => {
+    const { persistedEvidenceToRuntime, PersistedShapeError } = await import(
+      "../src/domain/persist-adapter.js"
+    );
+    expect(() =>
+      persistedEvidenceToRuntime({
+        evidenceId: "ev-2",
+        kind: "manual-note",
+        source: "s",
+        contentHash: "sha256:" + "a".repeat(64),
+        retrievedAt: "2026-12-06T00:00:00Z",
+        trust: "verified",
+        scope: "workspace",
+        uncertainty: { level: "low" },
+      }),
+    ).toThrow(PersistedShapeError);
   });
 });

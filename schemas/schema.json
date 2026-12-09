@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://iron-reasoning.local/schemas/schema.json",
   "title": "Iron Reasoning Schema Bundle",
-  "description": "Aggregate entry point. Validates an object carrying any of the five schema kinds; the individual schemas live beside this file.",
+  "description": "Exclusive discriminated union: `kind` selects exactly one required payload, and a payload for any other kind is forbidden.",
   "type": "object",
   "additionalProperties": false,
   "required": ["kind"],
@@ -19,26 +19,56 @@
     "ledgerRecord": { "$ref": "https://iron-reasoning.local/schemas/ledger-record.schema.json" },
     "evalCase": { "$ref": "https://iron-reasoning.local/schemas/eval-case.schema.json" }
   },
-  "allOf": [
+  "oneOf": [
     {
-      "if": { "properties": { "kind": { "const": "reasoning-unit" } } },
-      "then": { "required": ["reasoningUnit"] }
+      "properties": {
+        "kind": { "const": "reasoning-unit" },
+        "graph": false,
+        "evidenceReference": false,
+        "ledgerRecord": false,
+        "evalCase": false
+      },
+      "required": ["reasoningUnit"]
     },
     {
-      "if": { "properties": { "kind": { "const": "graph" } } },
-      "then": { "required": ["graph"] }
+      "properties": {
+        "kind": { "const": "graph" },
+        "reasoningUnit": false,
+        "evidenceReference": false,
+        "ledgerRecord": false,
+        "evalCase": false
+      },
+      "required": ["graph"]
     },
     {
-      "if": { "properties": { "kind": { "const": "evidence-reference" } } },
-      "then": { "required": ["evidenceReference"] }
+      "properties": {
+        "kind": { "const": "evidence-reference" },
+        "reasoningUnit": false,
+        "graph": false,
+        "ledgerRecord": false,
+        "evalCase": false
+      },
+      "required": ["evidenceReference"]
     },
     {
-      "if": { "properties": { "kind": { "const": "ledger-record" } } },
-      "then": { "required": ["ledgerRecord"] }
+      "properties": {
+        "kind": { "const": "ledger-record" },
+        "reasoningUnit": false,
+        "graph": false,
+        "evidenceReference": false,
+        "evalCase": false
+      },
+      "required": ["ledgerRecord"]
     },
     {
-      "if": { "properties": { "kind": { "const": "eval-case" } } },
-      "then": { "required": ["evalCase"] }
+      "properties": {
+        "kind": { "const": "eval-case" },
+        "reasoningUnit": false,
+        "graph": false,
+        "evidenceReference": false,
+        "ledgerRecord": false
+      },
+      "required": ["evalCase"]
     }
   ]
 }

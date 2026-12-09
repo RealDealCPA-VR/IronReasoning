@@ -1,25 +1,172 @@
 import { describe, expect, it } from "vitest";
-import { defaultCapabilityRegistry } from "../src/runtime/capabilities.js";
-import type { CapabilityRegistry } from "../src/runtime/capabilities.js";
+import { CapabilityRegistry, defaultCapabilityRegistry } from "../src/runtime/capabilities.js";
+import type { CapabilityRegistry as CapabilityRegistryType } from "../src/runtime/capabilities.js";
 import { FALLBACK_CAPABILITY, Scheduler, type RuntimeGraph } from "../src/runtime/scheduler.js";
+import { InMemoryCheckpointStore } from "../src/runtime/checkpoint.js";
+import type { Checkpoint, CheckpointStore } from "../src/runtime/checkpoint.js";
 import { GLOBAL_LIMIT_BOUNDS } from "../src/domain/limits.js";
 import { FailClosedPolicy, denyAllPolicy } from "../src/policy/index.js";
 import type { PolicyRule } from "../src/policy/index.js";
 import type { FeatureFlags } from "../src/config/feature-flags.js";
 import { resolveFeatureFlags } from "../src/config/feature-flags.js";
 
-function countingRegistry(): { registry: CapabilityRegistry; calls: () => number } {
+function countingRegistry(): { registry: CapabilityRegistryType; calls: () => number } {
   const base = defaultCapabilityRegistry();
   const invoked: string[] = [];
-  const registry: CapabilityRegistry = {
+  const registry: CapabilityRegistryType = {
     get(name) {
       invoked.push(name);
       return base.get(name);
     },
     has: (n) => base.has(n),
-  } as CapabilityRegistry;
+  } as CapabilityRegistryType;
   return { registry, calls: () => invoked.length };
 }
+
+describe("scheduler: checkpoints", () => {
+  /** A minimal store: ONLY async save/latest/list (no record method). */
+  class AsyncOnlyStore implements CheckpointStore {
+    readonly stored: Checkpoint[] = [];
+    async save(checkpoint: Checkpoint): Promise<void> {
+      this.stored.push(checkpoint);
+    }
+    async latest(runId: string): Promise<Checkpoint | undefined> {
+      return [...this.stored].reverse().find((c) => c.runId === runId);
+    }
+    async list(runId: string): Promise<Checkpoint[]> {
+      return this.stored.filter((c) => c.runId === runId);
+    }
+  }
+
+  const twoNodeGraph: RuntimeGraph = {
+    id: "g-ckpt",
+    nodes: [
+      { id: "a", op: "money.add", input: { a: "1", b: "2" } },
+      { id: "b", op: "money.add", input: { a: "10", b: "20" } },
+    ],
+  };
+
+  it("works with a store implementing only save/latest/list with async save", async () => {
+    const store = new AsyncOnlyStore();
+    const result = await new Scheduler({
+      capabilities: defaultCapabilityRegistry(),
+      budget: { maxSteps: 10 },
+      checkpoints: store,
+    }).run(twoNodeGraph);
+    expect(result.status).toBe("completed");
+    expect(await store.list("run-g-ckpt")).toHaveLength(2);
+  });
+
+  it("records checkpoints with monotonic seq 1..N and the expected per-node state", async () => {
+    const store = new AsyncOnlyStore();
+    const result = await new Scheduler({
+      capabilities: defaultCapabilityRegistry(),
+      budget: { maxSteps: 10 },
+      checkpoints: store,
+    }).run(twoNodeGraph);
+    expect(result.status).toBe("completed");
+    const cps = await store.list("run-g-ckpt");
+    expect(cps.map((c) => c.seq)).toEqual([1, 2]);
+    expect(cps.map((c) => c.nodeId)).toEqual(["a", "b"]);
+    expect(cps[0]!.state).toEqual({ outputs: { a: { sum: "3" } } });
+    expect(cps[1]!.state).toEqual({ outputs: { b: { sum: "30" } } });
+    expect(cps.every((c) => typeof c.createdAt === "string")).toBe(true);
+  });
+
+  it("a save failure fails the run with a clear checkpoint detail", async () => {
+    const store = {
+      save() {
+        return Promise.reject(new Error("disk full"));
+      },
+    } as unknown as CheckpointStore;
+    const result = await new Scheduler({
+      capabilities: defaultCapabilityRegistry(),
+      budget: { maxSteps: 10 },
+      checkpoints: store,
+    }).run(twoNodeGraph);
+    expect(result.status).toBe("failed");
+    expect(result.detail).toMatch(/checkpoint save failed for node 'a'/);
+    expect(result.detail).toMatch(/disk full/);
+    expect(result.stepsUsed).toBe(1);
+  });
+
+  it("a fallback run saves and returns the failed-node checkpoint", async () => {
+    const store = new AsyncOnlyStore();
+    const graph: RuntimeGraph = {
+      id: "g-ckpt-fb",
+      nodes: [{ id: "boom", op: "ghost.capability" }],
+    };
+    const policy = new FailClosedPolicy([
+      { id: "allow-model-invoke", capability: "ghost.capability", effect: "allow" },
+      { id: "allow-fallback", capability: FALLBACK_CAPABILITY, effect: "allow" },
+    ]);
+    const result = await new Scheduler({
+      capabilities: defaultCapabilityRegistry(),
+      budget: { maxSteps: 10 },
+      policy,
+      flags: resolveFeatureFlags({ ordinaryFallback: true }),
+      checkpoints: store,
+      fallback: { fallback: () => "ordinary reasoning" },
+    }).run(graph);
+    expect(result.status).toBe("fell-back");
+    expect(result.checkpoint).toBeDefined();
+    const latest = await store.latest("run-g-ckpt-fb");
+    expect(latest).toBeDefined();
+    expect(latest!.nodeId).toBe("boom");
+    expect(latest!.seq).toBe(1);
+    expect(latest!.state).toEqual({ outputs: {}, failedNode: "boom" });
+    expect(result.checkpoint!.seq).toBe(latest!.seq);
+  });
+
+  it("checkpoint state is a snapshot, not an alias of the live outputs", async () => {
+    const store = new AsyncOnlyStore();
+    const base = defaultCapabilityRegistry();
+    const mutable = { sum: "1" };
+    const registry: CapabilityRegistryType = {
+      get: (n) => (n === "money.add" ? { name: n, version: "1", run: () => mutable } : base.get(n)),
+      has: (n) => n === "money.add" || base.has(n),
+    } as CapabilityRegistryType;
+    const graph: RuntimeGraph = {
+      id: "g-ckpt-alias",
+      nodes: [{ id: "a", op: "money.add", input: { a: "0", b: "1" } }],
+    };
+    const result = await new Scheduler({
+      capabilities: registry,
+      budget: { maxSteps: 10 },
+      checkpoints: store,
+    }).run(graph);
+    expect(result.status).toBe("completed");
+    // Mutating the live output after the run must not change the stored state.
+    mutable.sum = "tampered";
+    const latest = await store.latest("run-g-ckpt-alias");
+    expect(latest!.state).toEqual({ outputs: { a: { sum: "1" } } });
+  });
+
+  it("InMemoryCheckpointStore isolates stored checkpoints from caller mutation", () => {
+    const store = new InMemoryCheckpointStore();
+    const cp: Checkpoint = {
+      runId: "r",
+      nodeId: "a",
+      seq: 1,
+      state: { outputs: { a: { sum: "3" } } },
+      createdAt: "2026-12-07T00:00:00.000Z",
+    };
+    store.save(cp);
+    (cp.state as { outputs: Record<string, unknown> }).outputs["a"] = "tampered";
+    const latest = store.latest("r")!;
+    expect(latest.state as unknown).toEqual({ outputs: { a: { sum: "3" } } });
+    expect(() => {
+      (latest.state as { outputs: Record<string, unknown> }).outputs["a"] = "mutated";
+    }).toThrow();
+    expect(store.list("r")).toHaveLength(1);
+    // record() builds monotonic checkpoints through the same isolated path.
+    const recorded = store.record("r2", "n", { k: 1 });
+    // The store's seq is instance-wide monotonic: this is the first
+    // record() call on this store (the earlier save() bypassed it).
+    expect(recorded.seq).toBe(1);
+    expect(store.latest("r2")!.state).toEqual({ k: 1 });
+  });
+});
 
 const simpleGraph: RuntimeGraph = {
   id: "g-safety",
@@ -124,7 +271,7 @@ describe("scheduler: flag decisions are frozen at construction", () => {
           return base.get(name);
         },
         has: (n) => base.has(n),
-      } as CapabilityRegistry,
+      } as CapabilityRegistryType,
       budget: { maxSteps: 10 },
       policy: permissiveFallbackPolicy(),
       flags: schedulerFlags,
@@ -235,7 +382,7 @@ describe("scheduler: policy rules mutated during a failed run cannot enable the 
           return base.get(name);
         },
         has: (n) => base.has(n),
-      } as CapabilityRegistry,
+      } as CapabilityRegistryType,
       budget: { maxSteps: 10 },
       policy: new FailClosedPolicy(rules),
       flags: {
@@ -398,11 +545,11 @@ describe("scheduler: capability dispatch is authorized and fails closed", () => 
     const { registry, calls } = countingRegistry();
     const result = await new Scheduler({ capabilities: registry, budget: { maxSteps: 10 } }).run({
       id: "g-default-deny",
-      nodes: [{ id: "n", op: "model.invoke", input: {}, retries: 2 }],
+      nodes: [{ id: "n", op: "ghost.capability", input: {}, retries: 2 }],
     });
 
     expect(result.status).toBe("failed");
-    expect(result.detail).toMatch(/capability 'model.invoke' denied by policy/);
+    expect(result.detail).toMatch(/capability 'ghost.capability' denied by policy/);
     expect(calls()).toBe(0);
   });
 });
@@ -755,5 +902,28 @@ describe("FailClosedPolicy: the outer rules array is descriptor-validated", () =
     const policy = new FailClosedPolicy(rules);
     expect(policy.decide("money.add").allowed).toBe(true);
     expect(policy.decide("model.invoke").allowed).toBe(false);
+  });
+});
+
+describe("scheduler: inert output snapshot rejects non-canonical array indices", () => {
+  it("fails closed when a capability returns an array with an extra non-canonical index property", async () => {
+    const reg = new CapabilityRegistry();
+    reg.register({
+      name: "array.op",
+      version: "1.0.0",
+      run: () => {
+        const arr = ["a", "b"] as unknown as string[];
+        Object.defineProperty(arr, "0999999999", { value: "evil", enumerable: true });
+        return arr;
+      },
+    });
+    reg.seal();
+    const result = await new Scheduler({
+      capabilities: reg,
+      budget: { maxSteps: 5 },
+      policy: { name: "allow", decide: () => ({ allowed: true, reason: "allow" }) } as never,
+    }).run({ id: "g-idx", nodes: [{ id: "n", op: "array.op", input: {} }] });
+    expect(result.status).toBe("failed");
+    expect(result.detail).toMatch(/non-index|non-canonical/);
   });
 });

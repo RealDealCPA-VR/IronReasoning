@@ -11,6 +11,7 @@
  */
 
 import { createHash } from "node:crypto";
+import types from "node:util/types";
 
 function deepClone<T>(value: T): T {
   if (value === null || typeof value !== "object") return value;
@@ -111,10 +112,90 @@ export interface OptimizerPolicy {
   readonly requireAllEvaluations: boolean;
 }
 
-export const defaultOptimizerPolicy: OptimizerPolicy = {
+export const defaultOptimizerPolicy: OptimizerPolicy = Object.freeze({
   minRelativeImprovement: 0.05,
   requireAllEvaluations: true,
-};
+});
+
+/**
+ * Fail-closed validation of the policy: it must be a plain, non-accessor
+ * object defining exactly the two known fields, with a finite non-negative
+ * numeric threshold and a boolean flag. The returned copy is deep-frozen so
+ * later caller mutation cannot alter promotion decisions.
+ *
+ * Hostile input, including a stateful Proxy, must not be able to smuggle a
+ * negative or changed threshold into the snapshot. Following the repository's
+ * canonical anti-Proxy pattern (see src/policy/index.ts, src/routing/index.ts):
+ * proxies are detected with util.types.isProxy before any other reflective
+ * call, so no trap ever executes; every field value is taken exactly once
+ * from its own enumerable data descriptor (descriptor.value), and the
+ * original object is never indexed or enumerated after (or during)
+ * validation. A Proxy that could otherwise disagree with itself across
+ * traps/descriptors/direct reads cannot get past the isProxy gate at all.
+ */
+function validatePolicy(policy: OptimizerPolicy): OptimizerPolicy {
+  if (policy === null || typeof policy !== "object") {
+    throw new Error("Optimizer policy must be a plain object.");
+  }
+  // Non-executing internal-slot check; MUST precede Array.isArray,
+  // Object.getPrototypeOf, Reflect.ownKeys, getOwnPropertyDescriptor and
+  // any other reflective call (those throw on a revoked Proxy otherwise).
+  if (types.isProxy(policy)) {
+    throw new Error("Optimizer policy must not be a Proxy.");
+  }
+  if (Array.isArray(policy)) {
+    throw new Error("Optimizer policy must be a plain object.");
+  }
+  const proto = Object.getPrototypeOf(policy);
+  if (proto !== Object.prototype && proto !== null) {
+    throw new Error("Optimizer policy must be a plain object.");
+  }
+  const keys = Reflect.ownKeys(policy);
+  if (keys.some((k) => typeof k !== "string")) {
+    throw new Error("Optimizer policy must not have symbol keys.");
+  }
+  const sortedKeys = (keys as string[]).slice().sort();
+  const expected = ["minRelativeImprovement", "requireAllEvaluations"].sort();
+  if (sortedKeys.length !== expected.length || sortedKeys.some((k, i) => k !== expected[i])) {
+    throw new Error(
+      "Optimizer policy must define exactly 'minRelativeImprovement' and 'requireAllEvaluations'.",
+    );
+  }
+  // Canonical single-read snapshot: values are captured from validated own
+  // data descriptors and all checks run against the captured values, so
+  // validation and the stored snapshot can never disagree.
+  const values: Record<string, unknown> = {};
+  for (const key of expected) {
+    const descriptor = Object.getOwnPropertyDescriptor(policy, key);
+    if (!descriptor || descriptor.get !== undefined || descriptor.set !== undefined) {
+      throw new Error(
+        `Optimizer policy field '${key}' must be a plain data property, not an accessor.`,
+      );
+    }
+    if (!descriptor.enumerable) {
+      throw new Error(`Optimizer policy field '${key}' must be an own enumerable property.`);
+    }
+    values[key] = descriptor.value;
+  }
+  if (typeof values["minRelativeImprovement"] !== "number") {
+    throw new Error("Optimizer policy 'minRelativeImprovement' must be a number.");
+  }
+  if (
+    !Number.isFinite(values["minRelativeImprovement"] as number) ||
+    (values["minRelativeImprovement"] as number) < 0
+  ) {
+    throw new Error(
+      "Optimizer policy 'minRelativeImprovement' must be a finite, non-negative number.",
+    );
+  }
+  if (typeof values["requireAllEvaluations"] !== "boolean") {
+    throw new Error("Optimizer policy 'requireAllEvaluations' must be a boolean.");
+  }
+  return deepFreeze({
+    minRelativeImprovement: values["minRelativeImprovement"] as number,
+    requireAllEvaluations: values["requireAllEvaluations"] as boolean,
+  }) as OptimizerPolicy;
+}
 
 /** Deterministic experiment id: bound to proposal, evaluator and evaluations. */
 function experimentIdFor(
@@ -144,12 +225,21 @@ export class Optimizer {
   private readonly proposals: Proposal[] = [];
   /** Internally recorded experiment results, keyed by proposal id. */
   private readonly recorded = new Map<string, readonly ExperimentResult[]>();
+  private readonly protectedEvaluations: ProtectedStore<Record<string, unknown> & { id: string }>;
+  private readonly evaluator: Evaluator;
+  /** Deep-frozen defensive snapshot; caller mutation cannot reach it. */
+  private readonly policy: OptimizerPolicy;
 
   constructor(
-    private readonly protectedEvaluations: ProtectedStore<Record<string, unknown> & { id: string }>,
-    private readonly evaluator: Evaluator,
-    private readonly policy: OptimizerPolicy = defaultOptimizerPolicy,
-  ) {}
+    protectedEvaluations: ProtectedStore<Record<string, unknown> & { id: string }>,
+    evaluator: Evaluator,
+    policy: OptimizerPolicy = defaultOptimizerPolicy,
+  ) {
+    this.protectedEvaluations = protectedEvaluations;
+    this.evaluator = evaluator;
+    // Fail closed on hostile policy shapes and snapshot a frozen copy.
+    this.policy = validatePolicy(policy);
+  }
 
   submit(proposal: Proposal): void {
     if (this.proposals.some((p) => p.id === proposal.id)) {

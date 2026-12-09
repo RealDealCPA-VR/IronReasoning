@@ -229,3 +229,80 @@ describe("executable deterministic fixture (money subset)", () => {
     expect(result.passed).toBe(true);
   });
 });
+
+describe("authorization and metadata coherence (AUTH)", () => {
+  const cloneLib = () =>
+    structuredClone(lib("accounting-reconciliation")) as {
+      graph: PersistedGraph;
+      units: PersistedReasoningUnit[];
+    };
+
+  it("rejects a client-local unit in a graph not bound to a single client", async () => {
+    const b = cloneLib();
+    (b.units[0] as { scope?: string }).scope = "client-local";
+    const issues = await validateArtifacts(b);
+    expect(codes(issues)).toContain("AUTH");
+  });
+
+  it("rejects a model-call unit when the graph authorizes no network", async () => {
+    const b = cloneLib();
+    (b.graph.authorizationBoundaries as { network: string }).network = "none";
+    const issues = await validateArtifacts(b);
+    expect(codes(issues)).toContain("AUTH");
+  });
+
+  it("rejects client-scoped evidence in a graph not bound to a single client", async () => {
+    const b = cloneLib();
+    (
+      ((b.graph as unknown as { evidence?: { scope?: string }[] }).evidence ?? [])[0] as {
+        scope?: string;
+      }
+    ).scope = "client";
+    const issues = await validateArtifacts(b);
+    expect(codes(issues)).toContain("AUTH");
+  });
+
+  it("rejects irreversible or non-idempotent side effects without required approval", async () => {
+    const b = cloneLib();
+    const u = b.units.find((x) => x.kind === "model-call")!;
+    (u.sideEffects as { classification: string; approvalRequired: boolean }).classification =
+      "irreversible";
+    const issues = await validateArtifacts(b);
+    expect(codes(issues)).toContain("AUTH");
+  });
+
+  it("rejects a deterministic unit that declares allowedTools", async () => {
+    const b = cloneLib();
+    const det = b.units.find((x) => x.kind === "deterministic")!;
+    (det as unknown as { allowedTools?: string[] }).allowedTools = ["shell.exec"];
+    const issues = await validateArtifacts(b);
+    expect(codes(issues)).toContain("AUTH");
+  });
+});
+
+describe("capability grant table is prototype-safe", () => {
+  it("does not throw on __proto__ / constructor requiredCapabilities and does not treat them as granted", async () => {
+    const bases = {
+      "accounting-reconciliation": lib("accounting-reconciliation"),
+      "memory-leak-diagnosis": lib("memory-leak-diagnosis"),
+    } as const;
+    for (const name of Object.keys(bases) as Array<keyof typeof bases>) {
+      const b = {
+        graph: structuredClone(bases[name].graph),
+        units: structuredClone(bases[name].units) as PersistedReasoningUnit[],
+      };
+      const unit = b.units[0]!;
+      (unit as unknown as { requiredCapabilities?: string[] }).requiredCapabilities = ["__proto__"];
+      const issues = await validateArtifacts(b);
+      expect(codes(issues)).toContain("CAPABILITY");
+      expect(issues.some((i) => i.message.includes("__proto__"))).toBe(true);
+
+      (unit as unknown as { requiredCapabilities?: string[] }).requiredCapabilities = [
+        "constructor",
+      ];
+      const issues2 = await validateArtifacts(b);
+      expect(codes(issues2)).toContain("CAPABILITY");
+      expect(issues2.some((i) => i.message.includes("constructor"))).toBe(true);
+    }
+  });
+});

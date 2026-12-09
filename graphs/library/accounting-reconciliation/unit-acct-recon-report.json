@@ -4,6 +4,15 @@
   "name": "Assemble reconciliation report",
   "description": "Aggregates the difference, matched timing pairs, hypotheses, unresolved items and the invariant verdict into the deliverable. Proposes a correction only; posting requires separate authorization outside this graph.",
   "kind": "aggregate",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "difference",
@@ -43,9 +52,37 @@
     "maxTokens": 3000,
     "timeoutMs": 10000
   },
+  "dependencies": [],
+  "assumptions": ["Aggregates upstream node outputs only; it introduces no new evidence."],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "deterministic-exact",
+    "minConfidence": 1
+  },
+  "allowedTools": [],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "accounting-reconciliation-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/accounting-reconciliation"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "verification": {
     "mode": "deterministic",
     "description": "Shape check: report carries all five inputs and their evidence references."
   },
-  "contentHash": "sha256:c652951ad0500aabce83e6929e13ff07d64649999298d07a732ba02e9cfe0c34"
+  "contentHash": "sha256:ae68a1881fdc465a596d0481aac611229e0c61d08890891cef47af3ba487e66d"
 }

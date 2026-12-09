@@ -217,6 +217,8 @@ export type {
   Capability,
   Money as RuntimeMoney,
 } from "./runtime/index.js";
+export { compiledGraphToRuntimeGraph, CompiledGraphError } from "./runtime/compiled-graph.js";
+export type { CompiledRuntimeGraph, CompiledSlotEdge } from "./runtime/compiled-graph.js";
 
 // Ledger
 export { Ledger, LedgerAppendOnlyError } from "./ledger/ledger.js";

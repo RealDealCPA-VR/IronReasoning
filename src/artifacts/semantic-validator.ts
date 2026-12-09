@@ -13,19 +13,28 @@
  *                    data edge naming that port, a static binding, an
  *                    evidence binding, an evidence edge naming that port
  *                    (an UNNAMED evidence edge covers a node's sole
- *                    evidence-typed port only), a loop element feed into a
- *                    body's sole object-typed port, or a loop exit
- *                    condition's scheduler-derived scalar inputs (the
- *                    scheduler derives iteration state for exit nodes; see
- *                    docs/architecture.md). Unnamed edges never blanket-
- *                    cover every port of a body or exit node.
+ *                    evidence-typed port only), or a loop element feed into
+ *                    a body's sole object-typed port. There is NO
+ *                    scheduler-derived exemption: loop execution is not
+ *                    implemented, so an exit condition's inputs are covered
+ *                    like any other node's (the shipped examples declare
+ *                    none).
  *   CAPABILITY       required capabilities are known names and covered by
  *                    the graph's permission grants
+ *   PERMISSION       each unit's allowedTools reconcile with the graph's
+ *                    permission grants over the closed vocabulary: every
+ *                    declared tool maps to a required graph permission, an
+ *                    undeclared/unsupported tool fails closed, and a
+ *                    model-call unit must declare a model-execution tool
  *   LOOP             bounded loops declare 1..maxLoopIterations, have a
  *                    control edge to a boolean-"continue" exit node, a
  *                    control feedback edge, and at least one body feed
  *   HASH             sha256:<64 hex> content hashes; with
  *                    `strictContentHashes`, also verified against content
+ *   EVIDENCE_FIXTURE with `baseDir` set (loadGraphDirectory does), an
+ *                    evidence entry whose `source` is a bundle-relative path
+ *                    must name an existing fixture file under that directory
+ *                    whose sha256 matches the entry's contentHash
  *   COMPILE          compatibility with the current compiler where the
  *                    shapes are representable (see persist-adapter.ts)
  *   EVAL             eval-case fixtures validate and use expressible ops
@@ -34,13 +43,15 @@
  * reviewer sees all violations of an artifact at once.
  */
 
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
+import { createHash } from "node:crypto";
 import { isProxy } from "node:util/types";
 import { createSchemaValidator } from "../schema/loader.js";
 import type { SchemaName } from "../schema/loader.js";
 import { GLOBAL_LIMIT_BOUNDS } from "../domain/limits.js";
 import { CAPABILITY_NAMES, isCapabilityName } from "../domain/capability.js";
+import { isModelTool, requiredPermissionForTool } from "../domain/permissions.js";
 import {
   persistedEvalCheckToMetric,
   persistedGraphToCompileInput,
@@ -61,6 +72,8 @@ export interface GraphBundle {
   readonly graph: PersistedGraph;
   readonly units: readonly PersistedReasoningUnit[];
   readonly evalCases?: readonly PersistedEvalCase[];
+  /** Directory the bundle was loaded from; enables the EVIDENCE_FIXTURE pass. */
+  readonly baseDir?: string;
 }
 
 export interface SemanticIssue {
@@ -78,6 +91,27 @@ const SHA256_HASH = /^sha256:[0-9a-f]{64}$/;
 /** Sentinel returned when a value fails descriptor-safety normalization. */
 const DESCRIPTOR_UNSAFE: unique symbol = Symbol("descriptor-unsafe");
 
+const MAX_NORMALIZE_DEPTH = 64;
+const MAX_NORMALIZE_CONTAINERS = 10_000;
+const MAX_NORMALIZE_VALUES = 50_000;
+/**
+ * Enforceable serialized-size cap: the exact UTF-8 byte length of the
+ * canonical JSON serialization of the normalized copy. Counted incrementally
+ * as the descriptor-safe copy is built (escaped property names and strings
+ * via JSON.stringify's escape rules, punctuation, null, booleans and finite
+ * number serialization via String()), checked immediately after every
+ * addition. Objects are bounded by this cap and the per-name value budget
+ * during enumeration, not by a strict preflight.
+ */
+const MAX_NORMALIZE_BYTES = 1_000_000;
+
+/** Mutable budget counters shared across one normalization call. */
+interface NormalizeBudget {
+  containers: number;
+  values: number;
+  bytes: number;
+}
+
 function isPlainContainerProto(value: object): boolean {
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === Array.prototype || proto === null;
@@ -90,6 +124,26 @@ function isPlainContainerProto(value: object): boolean {
  * numbers/booleans render exactly as before; anything else is labeled by
  * its structural type.
  */
+/** Exact UTF-8 bytes of a canonical JSON string literal (escaping applied). */
+function jsonStringBytes(value: string): number {
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
+}
+
+/** Exact UTF-8 bytes of a finite number's canonical serialization. */
+function numberBytes(value: number): number {
+  return Buffer.byteLength(String(value), "utf8");
+}
+
+/** Exact UTF-8 bytes of a boolean's canonical serialization. */
+function booleanBytes(value: boolean): number {
+  return value ? 4 : 5;
+}
+
+/** Exact UTF-8 bytes of the canonical serialization of null. */
+function nullBytes(): number {
+  return 4;
+}
+
 function safeLabel(value: unknown): string {
   if (typeof value === "string") return value;
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
@@ -119,8 +173,23 @@ function descriptorSafeNormalize(
   issues: SemanticIssue[],
   path = "$",
   ancestors: Set<object> = new Set(),
+  budget: NormalizeBudget = {
+    containers: MAX_NORMALIZE_CONTAINERS,
+    values: MAX_NORMALIZE_VALUES,
+    bytes: 0,
+  },
 ): unknown {
-  if (value === null) return null;
+  if (value === null) {
+    budget.bytes += nullBytes();
+    if (budget.bytes > MAX_NORMALIZE_BYTES) {
+      issues.push({
+        code: "SCHEMA",
+        message: `${label}: ${path}: normalization serialized-size budget (${MAX_NORMALIZE_BYTES}) exceeded`,
+      });
+      return DESCRIPTOR_UNSAFE;
+    }
+    return null;
+  }
   if (typeof value === "function") {
     issues.push({
       code: "SCHEMA",
@@ -131,8 +200,42 @@ function descriptorSafeNormalize(
   if (typeof value !== "object") {
     // Canonical JSON primitives only. Every other value type (undefined,
     // symbol, bigint, NaN, +/-Infinity) poisons the bundle.
-    if (typeof value === "string" || typeof value === "boolean") return value;
-    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string") {
+      // Exact bytes of the canonical JSON string literal: JSON.stringify is
+      // scalar escaping only (no property access), so this is safe here.
+      budget.bytes += jsonStringBytes(value);
+      if (budget.bytes > MAX_NORMALIZE_BYTES) {
+        issues.push({
+          code: "SCHEMA",
+          message: `${label}: ${path}: normalization serialized-size budget (${MAX_NORMALIZE_BYTES}) exceeded`,
+        });
+        return DESCRIPTOR_UNSAFE;
+      }
+      return value;
+    }
+    if (typeof value === "boolean") {
+      budget.bytes += booleanBytes(value);
+      if (budget.bytes > MAX_NORMALIZE_BYTES) {
+        issues.push({
+          code: "SCHEMA",
+          message: `${label}: ${path}: normalization serialized-size budget (${MAX_NORMALIZE_BYTES}) exceeded`,
+        });
+        return DESCRIPTOR_UNSAFE;
+      }
+      return value;
+    }
+    if (typeof value === "number" && Number.isFinite(value)) {
+      // Exact bytes of the canonical JSON number serialization.
+      budget.bytes += numberBytes(value);
+      if (budget.bytes > MAX_NORMALIZE_BYTES) {
+        issues.push({
+          code: "SCHEMA",
+          message: `${label}: ${path}: normalization serialized-size budget (${MAX_NORMALIZE_BYTES}) exceeded`,
+        });
+        return DESCRIPTOR_UNSAFE;
+      }
+      return value;
+    }
     issues.push({
       code: "SCHEMA",
       message: `${label}: ${path}: non-canonical ${typeof value} value is not allowed`,
@@ -157,6 +260,21 @@ function descriptorSafeNormalize(
     issues.push({ code: "SCHEMA", message: `${label}: ${path}: cyclic reference` });
     return DESCRIPTOR_UNSAFE;
   }
+  if (ancestors.size >= MAX_NORMALIZE_DEPTH) {
+    issues.push({
+      code: "SCHEMA",
+      message: `${label}: ${path}: maximum nesting depth (${MAX_NORMALIZE_DEPTH}) exceeded`,
+    });
+    return DESCRIPTOR_UNSAFE;
+  }
+  if (budget.containers <= 0) {
+    issues.push({
+      code: "SCHEMA",
+      message: `${label}: ${path}: normalization container budget (${MAX_NORMALIZE_CONTAINERS}) exceeded`,
+    });
+    return DESCRIPTOR_UNSAFE;
+  }
+  budget.containers--;
   if (Object.getOwnPropertySymbols(v).length > 0) {
     issues.push({ code: "SCHEMA", message: `${label}: ${path}: symbol-keyed property` });
     return DESCRIPTOR_UNSAFE;
@@ -164,7 +282,32 @@ function descriptorSafeNormalize(
   ancestors.add(v);
   try {
     if (Array.isArray(v)) {
+      // Preflight the own length descriptor BEFORE enumerating keys: reject
+      // any array whose length exceeds the value budget so a million-length
+      // dense or sparse array is refused without materializing or looping it.
+      const lengthDesc = Object.getOwnPropertyDescriptor(v, "length");
+      const lengthValue = lengthDesc?.value as unknown;
+      if (
+        lengthDesc === undefined ||
+        typeof lengthValue !== "number" ||
+        !Number.isInteger(lengthValue) ||
+        lengthValue < 0 ||
+        lengthValue > MAX_NORMALIZE_VALUES
+      ) {
+        issues.push({
+          code: "SCHEMA",
+          message: `${label}: ${path}: array length descriptor is unsupported or exceeds the value budget (${MAX_NORMALIZE_VALUES})`,
+        });
+        return DESCRIPTOR_UNSAFE;
+      }
       for (const name of Object.getOwnPropertyNames(v)) {
+        if (budget.values <= 0) {
+          issues.push({
+            code: "SCHEMA",
+            message: `${label}: ${path}: normalization value budget (${MAX_NORMALIZE_VALUES}) exceeded`,
+          });
+          return DESCRIPTOR_UNSAFE;
+        }
         if (name === "length") continue;
         if (!/^(0|[1-9][0-9]*)$/.test(name) || Number(name) >= v.length) {
           issues.push({
@@ -174,8 +317,40 @@ function descriptorSafeNormalize(
           return DESCRIPTOR_UNSAFE;
         }
       }
+      // Exact canonical-JSON byte accounting: brackets and punctuation are
+      // counted here, element bytes are counted inside the recursive calls.
+      budget.bytes += 1; // "["
+      if (budget.bytes > MAX_NORMALIZE_BYTES) {
+        issues.push({
+          code: "SCHEMA",
+          message: `${label}: ${path}: normalization serialized-size budget (${MAX_NORMALIZE_BYTES}) exceeded`,
+        });
+        return DESCRIPTOR_UNSAFE;
+      }
       const out: unknown[] = [];
+      let first = true;
       for (let i = 0; i < v.length; i++) {
+        // The budget check comes FIRST: an attacker-chosen length with no
+        // own indices (a sparse bomb) must exit here after at most
+        // MAX_NORMALIZE_VALUES iterations, never loop to v.length.
+        if (budget.values <= 0) {
+          issues.push({
+            code: "SCHEMA",
+            message: `${label}: ${path}: normalization value budget (${MAX_NORMALIZE_VALUES}) exceeded`,
+          });
+          return DESCRIPTOR_UNSAFE;
+        }
+        budget.values--;
+        if (!first) {
+          budget.bytes += 1; // ","
+          if (budget.bytes > MAX_NORMALIZE_BYTES) {
+            issues.push({
+              code: "SCHEMA",
+              message: `${label}: ${path}: normalization serialized-size budget (${MAX_NORMALIZE_BYTES}) exceeded`,
+            });
+            return DESCRIPTOR_UNSAFE;
+          }
+        }
         // hasOwnProperty, not `in`: an inherited index property must not
         // mask a sparse hole or let its getter execute on a read.
         if (!Object.prototype.hasOwnProperty.call(v, i)) {
@@ -194,9 +369,25 @@ function descriptorSafeNormalize(
           });
           return DESCRIPTOR_UNSAFE;
         }
-        const child = descriptorSafeNormalize(d.value, label, issues, `${path}[${i}]`, ancestors);
+        const child = descriptorSafeNormalize(
+          d.value,
+          label,
+          issues,
+          `${path}[${i}]`,
+          ancestors,
+          budget,
+        );
         if (child === DESCRIPTOR_UNSAFE) return DESCRIPTOR_UNSAFE;
         out.push(child);
+        first = false;
+      }
+      budget.bytes += 1; // "]"
+      if (budget.bytes > MAX_NORMALIZE_BYTES) {
+        issues.push({
+          code: "SCHEMA",
+          message: `${label}: ${path}: normalization serialized-size budget (${MAX_NORMALIZE_BYTES}) exceeded`,
+        });
+        return DESCRIPTOR_UNSAFE;
       }
       return out;
     }
@@ -205,8 +396,56 @@ function descriptorSafeNormalize(
     // property on the copy (it can never mutate the copy's prototype) and
     // inherited fields from the source can never be consulted because only
     // own descriptors are read.
+    // Exact canonical-JSON byte accounting: object punctuation is counted
+    // here; property-name bytes and value bytes are counted per property
+    // (names via jsonStringBytes, values inside the recursive calls).
+    budget.bytes += 1; // "{"
+    if (budget.bytes > MAX_NORMALIZE_BYTES) {
+      issues.push({
+        code: "SCHEMA",
+        message: `${label}: ${path}: normalization serialized-size budget (${MAX_NORMALIZE_BYTES}) exceeded`,
+      });
+      return DESCRIPTOR_UNSAFE;
+    }
     const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    let first = true;
     for (const name of Object.getOwnPropertyNames(v)) {
+      if (budget.values <= 0) {
+        issues.push({
+          code: "SCHEMA",
+          message: `${label}: ${path}: normalization value budget (${MAX_NORMALIZE_VALUES}) exceeded`,
+        });
+        return DESCRIPTOR_UNSAFE;
+      }
+      budget.values--;
+      // Exact bytes of the escaped property name, the ":" separator and
+      // the preceding ",".
+      budget.bytes += jsonStringBytes(name);
+      if (budget.bytes > MAX_NORMALIZE_BYTES) {
+        issues.push({
+          code: "SCHEMA",
+          message: `${label}: ${path}: normalization serialized-size budget (${MAX_NORMALIZE_BYTES}) exceeded`,
+        });
+        return DESCRIPTOR_UNSAFE;
+      }
+      if (!first) {
+        budget.bytes += 1; // ","
+        if (budget.bytes > MAX_NORMALIZE_BYTES) {
+          issues.push({
+            code: "SCHEMA",
+            message: `${label}: ${path}: normalization serialized-size budget (${MAX_NORMALIZE_BYTES}) exceeded`,
+          });
+          return DESCRIPTOR_UNSAFE;
+        }
+      }
+      budget.bytes += 1; // ":"
+      if (budget.bytes > MAX_NORMALIZE_BYTES) {
+        issues.push({
+          code: "SCHEMA",
+          message: `${label}: ${path}: normalization serialized-size budget (${MAX_NORMALIZE_BYTES}) exceeded`,
+        });
+        return DESCRIPTOR_UNSAFE;
+      }
       const d = Object.getOwnPropertyDescriptor(v, name)!;
       if (d.get !== undefined || d.set !== undefined || !("value" in d)) {
         issues.push({ code: "SCHEMA", message: `${label}: ${path}.${name}: accessor property` });
@@ -219,7 +458,14 @@ function descriptorSafeNormalize(
         });
         return DESCRIPTOR_UNSAFE;
       }
-      const child = descriptorSafeNormalize(d.value, label, issues, `${path}.${name}`, ancestors);
+      const child = descriptorSafeNormalize(
+        d.value,
+        label,
+        issues,
+        `${path}.${name}`,
+        ancestors,
+        budget,
+      );
       if (child === DESCRIPTOR_UNSAFE) return DESCRIPTOR_UNSAFE;
       Object.defineProperty(out, name, {
         value: child,
@@ -227,6 +473,15 @@ function descriptorSafeNormalize(
         enumerable: true,
         configurable: true,
       });
+      first = false;
+    }
+    budget.bytes += 1; // "}"
+    if (budget.bytes > MAX_NORMALIZE_BYTES) {
+      issues.push({
+        code: "SCHEMA",
+        message: `${label}: ${path}: normalization serialized-size budget (${MAX_NORMALIZE_BYTES}) exceeded`,
+      });
+      return DESCRIPTOR_UNSAFE;
     }
     return out;
   } finally {
@@ -246,7 +501,33 @@ export function loadGraphDirectory(dir: string): GraphBundle {
       evalCases.push(JSON.parse(readFileSync(join(dir, f), "utf8")) as PersistedEvalCase);
     }
   }
-  return evalCases.length > 0 ? { graph, units, evalCases } : { graph, units };
+  const bundle: GraphBundle = evalCases.length > 0 ? { graph, units, evalCases } : { graph, units };
+  return { ...bundle, baseDir: dir };
+}
+
+/** RFC 3986 scheme: one letter, then letters/digits/./+/-, then ":". */
+const EVIDENCE_SOURCE_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+type EvidenceSourceClass = "file" | "non-file" | "unsafe-path";
+
+/**
+ * Classifies an evidence `source` (reviewer finding 6). "non-file" sources
+ * — URIs with a scheme (https://...), URNs (urn:...) and registry keys
+ * (registry:..., acme:ledger:2026) — are valid evidence sources and are
+ * never read from disk. "unsafe-path" sources are path-like but not safe
+ * bundle-relative references (backslashes, absolute paths, ".." segments).
+ * Everything else is a bundle-relative fixture file reference, which the
+ * shipped-fixture pass verifies on disk.
+ */
+function classifyEvidenceSource(source: string): EvidenceSourceClass {
+  if (source.includes("\\")) return "unsafe-path";
+  // Windows drive-absolute paths, either slash style (reviewer finding 3):
+  // "C:/outside/file.json" must not slip through the forward-slash checks
+  // as a relative file reference just because it has no backslash.
+  if (/^[a-zA-Z]:[\\/]/.test(source)) return "unsafe-path";
+  if (EVIDENCE_SOURCE_SCHEME.test(source)) return "non-file";
+  if (source.startsWith("/") || source.split("/").includes("..")) return "unsafe-path";
+  return "file";
 }
 
 export async function validateArtifacts(
@@ -356,6 +637,150 @@ export async function validateArtifacts(
     if (typeof (ev as { evidenceId?: unknown }).evidenceId === "string") {
       evidenceIds.add((ev as { evidenceId: string }).evidenceId);
     }
+    // Runtime-contract alignment, enforced beyond the schema pattern: an
+    // evidence contentHash is exactly `sha256:` plus 64 lowercase hex
+    // digits (md5-style, shortened and mixed-case values are rejected), so
+    // a persisted reference always matches the runtime contract.
+    const evHash = (ev as { contentHash?: unknown }).contentHash;
+    if (typeof evHash !== "string" || !SHA256_HASH.test(evHash)) {
+      issues.push({
+        code: "HASH",
+        message: `evidence ${safeLabel((ev as { evidenceId?: unknown })?.evidenceId ?? "<unnamed>")} contentHash is not exactly sha256:<64 lowercase hex>`,
+      });
+    }
+  }
+  // Embedded evidence references (eval-case input.evidence) carry the same
+  // runtime contract as standalone graph evidence.
+  for (const c of evalList) {
+    const embedded = (c.input as { evidence?: unknown } | undefined)?.evidence;
+    if (!Array.isArray(embedded)) continue;
+    for (const ev of embedded) {
+      if (!isObjectEntry(ev)) continue; // reported by SCHEMA
+      const evHash = ev["contentHash"];
+      if (typeof evHash !== "string" || !SHA256_HASH.test(evHash)) {
+        issues.push({
+          code: "HASH",
+          message: `eval case ${safeLabel(c.id)} embedded evidence ${safeLabel(ev["evidenceId"])} contentHash is not exactly sha256:<64 lowercase hex>`,
+        });
+      }
+    }
+  }
+
+  // --- shipped-fixture evidence verification (EVIDENCE_FIXTURE) ------------
+  // When the bundle was loaded from a directory, an evidence entry whose
+  // `source` is a bundle-relative fixture reference must name an existing
+  // fixture file under that directory whose sha256 matches the entry's
+  // contentHash exactly. This is the drift check for shipped evidence:
+  // editing a fixture without restamping its reference (or vice versa)
+  // fails validation.
+  //
+  // Source classification (reviewer finding 6): only actual
+  // bundle-relative fixture references are checked as files. A source
+  // carrying a URI scheme (https://..., s3://...), a URN (urn:...) or a
+  // registry key (registry:..., acme:ledger:2026) is a valid NON-FILE
+  // source and is never read from disk. A path-like source that is not a
+  // safe bundle-relative reference (backslashes, absolute, ".." segment)
+  // is refused. Path safety for file references: the bundle and the
+  // candidate are resolved with realpathSync and the candidate is rejected
+  // if it escapes the bundle — via "..", an absolute component or a
+  // symlink/junction — BEFORE any readFileSync, so a hostile artifact
+  // cannot smuggle content in from outside the bundle directory.
+  {
+    const baseDir = bundleRecord["baseDir"];
+    if (typeof baseDir === "string" && baseDir !== "") {
+      const fixtureRefs: Array<{ evidenceId: unknown; source: unknown; hash: unknown }> = [];
+      for (const ev of evidenceList) {
+        fixtureRefs.push({
+          evidenceId: (ev as { evidenceId?: unknown })?.evidenceId ?? "<unnamed>",
+          source: (ev as { source?: unknown }).source,
+          hash: (ev as { contentHash?: unknown }).contentHash,
+        });
+      }
+      for (const c of evalList) {
+        const embedded = (c.input as { evidence?: unknown } | undefined)?.evidence;
+        if (!Array.isArray(embedded)) continue;
+        for (const ev of embedded) {
+          if (!isObjectEntry(ev)) continue;
+          fixtureRefs.push({
+            evidenceId: ev["evidenceId"] ?? `<eval case ${safeLabel(c.id)}>`,
+            source: ev["source"],
+            hash: ev["contentHash"],
+          });
+        }
+      }
+      for (const ref of fixtureRefs) {
+        const evidenceId = safeLabel(ref.evidenceId ?? "<unnamed>");
+        const source = ref.source;
+        const hash = ref.hash;
+        if (typeof source !== "string" || source === "") continue; // SCHEMA covers it
+        const kind = classifyEvidenceSource(source);
+        if (kind === "unsafe-path") {
+          issues.push({
+            code: "EVIDENCE_FIXTURE",
+            message: `evidence ${evidenceId} source "${safeLabel(source)}" is not a safe bundle-relative fixture path`,
+          });
+          continue;
+        }
+        if (kind === "non-file") continue; // valid non-file source: never read
+        if (typeof hash !== "string" || !SHA256_HASH.test(hash)) continue; // HASH covers it
+        const absBase = resolve(baseDir);
+        const baseReal = (() => {
+          try {
+            return realpathSync(absBase);
+          } catch {
+            return undefined; // bundle dir itself missing: the read fails below
+          }
+        })();
+        const resolved = resolve(absBase, source);
+        if (!resolved.startsWith(absBase.endsWith(sep) ? absBase : absBase + sep)) {
+          issues.push({
+            code: "EVIDENCE_FIXTURE",
+            message: `evidence ${evidenceId} source "${safeLabel(source)}" resolves outside the bundle directory`,
+          });
+          continue;
+        }
+        // Authoritative realpath check: a symlink or junction whose target
+        // lies outside the bundle is rejected before any read.
+        let realCandidate: string;
+        try {
+          realCandidate = realpathSync(resolved);
+        } catch {
+          issues.push({
+            code: "EVIDENCE_FIXTURE",
+            message: `evidence ${evidenceId} references fixture "${safeLabel(source)}" which does not exist under the bundle directory`,
+          });
+          continue;
+        }
+        const baseForCheck = baseReal ?? absBase;
+        if (
+          realCandidate === baseForCheck ||
+          !realCandidate.startsWith(baseForCheck.endsWith(sep) ? baseForCheck : baseForCheck + sep)
+        ) {
+          issues.push({
+            code: "EVIDENCE_FIXTURE",
+            message: `evidence ${evidenceId} source "${safeLabel(source)}" resolves outside the bundle directory`,
+          });
+          continue;
+        }
+        let bytes: Buffer;
+        try {
+          bytes = readFileSync(realCandidate);
+        } catch {
+          issues.push({
+            code: "EVIDENCE_FIXTURE",
+            message: `evidence ${evidenceId} references fixture "${safeLabel(source)}" which does not exist under the bundle directory`,
+          });
+          continue;
+        }
+        const actual = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+        if (actual !== hash) {
+          issues.push({
+            code: "EVIDENCE_FIXTURE",
+            message: `evidence ${evidenceId} contentHash does not match fixture file bytes (${safeLabel(source)}): expected ${hash}, found ${actual}`,
+          });
+        }
+      }
+    }
   }
 
   // --- unit resolution ----------------------------------------------------
@@ -424,6 +849,46 @@ export async function validateArtifacts(
   }
 
   // --- loop analysis (needed by port and coverage checks) ------------------
+  // Duplicate port names inside one unit (reviewer finding 7): a unit whose
+  // inputs or outputs carry the same name twice makes every find() below
+  // resolve to an arbitrary one of the duplicates, so edge lookup, type
+  // checking and required-input coverage would silently conflate distinct
+  // ports. Reported BEFORE the port/coverage passes so the conflation is
+  // visible, not swallowed. Non-object or non-string-named ports are left
+  // to SCHEMA. Conflicting duplicate types are called out in the message.
+  {
+    const dupIssues: Array<{ code: "PORT"; message: string }> = [];
+    const checkPorts = (unitId: string, direction: "input" | "output", ports: unknown): void => {
+      if (!Array.isArray(ports)) return; // SCHEMA covers non-arrays
+      const seen = new Map<string, unknown>();
+      for (const p of ports) {
+        if (typeof p !== "object" || p === null) continue; // SCHEMA covers it
+        const name = (p as { name?: unknown }).name;
+        if (typeof name !== "string") continue; // SCHEMA covers it
+        const prior = seen.get(name);
+        if (prior === undefined) {
+          seen.set(name, p);
+          continue;
+        }
+        const priorType = (prior as { type?: unknown }).type;
+        const type = (p as { type?: unknown }).type;
+        const conflicting = type !== undefined && priorType !== undefined && type !== priorType;
+        dupIssues.push({
+          code: "PORT",
+          message: conflicting
+            ? `unit ${safeLabel(unitId)} declares duplicate ${direction} port "${safeLabel(name)}" with conflicting types "${safeLabel(priorType)}" and "${safeLabel(type)}"`
+            : `unit ${safeLabel(unitId)} declares duplicate ${direction} port "${safeLabel(name)}"`,
+        });
+      }
+    };
+    for (const u of unitList) {
+      if (typeof u.id !== "string") continue; // reported above
+      checkPorts(u.id, "input", u.inputs);
+      checkPorts(u.id, "output", u.outputs);
+    }
+    issues.push(...dupIssues);
+  }
+
   const loopNodeIds = new Set(
     nodeList
       .filter((n) => n.isBoundedLoop === true && typeof n.nodeId === "string")
@@ -436,6 +901,11 @@ export async function validateArtifacts(
     const exits: PersistedGraphNode[] = [];
     for (const e of edgeList) {
       if (e.from !== loopId || e.kind !== "control") continue;
+      // A control SELF edge (loop -> loop) is a dependency cycle, never a
+      // control edge to an exit-condition node: counting it as one would
+      // let the loop be its own exit and its self edge be excused as the
+      // unique feedback edge, silently bypassing cycle detection.
+      if (e.to === loopId) continue;
       const target = nodeById.get(e.to);
       if (!target) continue;
       const unit = unitById.get(target.unitId);
@@ -450,7 +920,6 @@ export async function validateArtifacts(
     }
     if (exits.length === 1) exitByLoop.set(loopId, exits[0]!);
   }
-  const exitNodeIds = new Set([...exitByLoop.values()].map((n) => n.nodeId));
   /** Body-feed targets: unnamed data feeds and array->object element feeds
    * out of a bounded-loop node. */
   const bodyNodeIds = new Set<string>();
@@ -482,10 +951,11 @@ export async function validateArtifacts(
 
   // --- dependency cycles ---------------------------------------------------
   // Every edge kind (data, control, unnamed evidence) is a dependency. The
-  // compiler adapter drops edges without input ports, so a cycle carried by
-  // control or unnamed evidence edges would be invisible to the COMPILE pass
-  // below; this pass reads the normalized edge list directly. Before cycle
-  // detection it removes exactly ONE edge per declared loop: the loop's
+  // compiler adapter lowers edges without input ports to dependency-only
+  // compiler edges, so the COMPILE pass also sees cycles carried by control
+  // or unnamed evidence edges; this pass reads the normalized edge list
+  // directly for its own, richer reports. Before cycle detection it removes
+  // exactly ONE edge per declared loop: the loop's
   // uniquely valid feedback edge — a single control edge from the loop's
   // unique exit node (boolean "continue" output) back to the loop node.
   // Every other back-edge remains and is reported: body->loop returns,
@@ -680,7 +1150,6 @@ export async function validateArtifacts(
     const node = entry; // normalized above
     const unit = unitById.get(node.unitId);
     if (!unit) continue;
-    const isExit = exitNodeIds.has(node.nodeId);
     const isBody = bodyNodeIds.has(node.nodeId);
     const hasIncomingEvidenceEdge = incoming.some(
       (i) => i.node.nodeId === node.nodeId && i.edge.kind === "evidence",
@@ -724,12 +1193,7 @@ export async function validateArtifacts(
         evidenceBound ||
         evidenceEdgeToPort ||
         (port.type === "evidence" && unnamedEvidenceCovers) ||
-        (port.type === "object" && unnamedFeedCovers) ||
-        // Loop exit conditions receive their inputs from scheduler-derived
-        // iteration state (remaining work, iteration counter), not from
-        // graph edges; scalar exit inputs are covered on that documented
-        // basis. See docs/architecture.md, "Bounded loops".
-        (isExit && (port.type === "string" || port.type === "number" || port.type === "boolean"));
+        (port.type === "object" && unnamedFeedCovers);
       if (!covered) {
         issues.push({
           code: "COVERAGE",
@@ -810,6 +1274,117 @@ export async function validateArtifacts(
         issues.push({
           code: "CAPABILITY",
           message: `unit ${safeLabel(unit.id)} requires "${cap}" not granted by graph permissions [${permissions.join(", ")}]`,
+        });
+      }
+    }
+  }
+
+  // --- permission reconciliation (closed vocabulary, fail closed) ---------
+  // The graph's permission set must actually control what units invoke.
+  // Every allowedTools entry must be a supported tool name in the closed
+  // vocabulary, and the graph must declare the permission that tool maps
+  // to. Anything outside the closed vocabulary — including a remote/cloud
+  // model declaration, for which no explicit permission exists — fails
+  // closed. A model-call unit must declare a model-execution tool: a model
+  // call with no model tool declared is a mismatch, not a harmless
+  // omission.
+  for (const entry of unitList) {
+    const unit = entry;
+    if (unit.allowedTools !== undefined && !Array.isArray(unit.allowedTools)) {
+      issues.push({
+        code: "PERMISSION",
+        message: `unit ${safeLabel(unit.id)} declares allowedTools that is not an array`,
+      });
+      continue;
+    }
+    const tools = Array.isArray(unit.allowedTools) ? unit.allowedTools : [];
+    let declaresModelTool = false;
+    for (const tool of tools) {
+      if (typeof tool !== "string") {
+        issues.push({
+          code: "PERMISSION",
+          message: `unit ${safeLabel(unit.id)} declares a non-string allowed tool (${safeLabel(tool)})`,
+        });
+        continue;
+      }
+      const required = requiredPermissionForTool(tool);
+      if (required === undefined) {
+        issues.push({
+          code: "PERMISSION",
+          message: `unit ${safeLabel(unit.id)} declares unsupported tool "${safeLabel(tool)}" (closed vocabulary: "local-model:inference", "money.add", "money.subtract", "money.invariant", "ledger.append", "lexical.search", "registry.read")`,
+        });
+        continue;
+      }
+      if (isModelTool(tool)) declaresModelTool = true;
+      if (!permissions.includes(required)) {
+        issues.push({
+          code: "PERMISSION",
+          message: `unit ${safeLabel(unit.id)} declares tool "${tool}" requiring graph permission "${required}" not granted by [${permissions.join(", ")}]`,
+        });
+      }
+    }
+    if (unit.kind === "model-call" && !declaresModelTool) {
+      issues.push({
+        code: "PERMISSION",
+        message: `model-call unit ${safeLabel(unit.id)} declares no model-execution tool (expected "local-model:inference")`,
+      });
+    }
+  }
+
+  // --- authorization and metadata coherence (PRD 5.3/5.5/5.7) --------------
+  // Scope declarations must agree with the graph's authorization boundaries
+  // and with each unit's declared behavior; a mismatch is reported as AUTH.
+  {
+    const ab = isObjectEntry(graph.authorizationBoundaries)
+      ? graph.authorizationBoundaries
+      : undefined;
+    const clientScope = isObjectEntry(ab?.["client"]) ? ab?.["client"]["scope"] : undefined;
+    const network = ab?.["network"];
+    const singleClient = clientScope === "single-client";
+    for (const entry of unitList) {
+      const unit = entry;
+      if (unit.scope === "client-local" && !singleClient) {
+        issues.push({
+          code: "AUTH",
+          message: `unit ${safeLabel(unit.id)} is client-local but the graph is not bound to a single client (client.scope ${safeLabel(clientScope)})`,
+        });
+      }
+      if (unit.kind === "model-call" && network === "none") {
+        issues.push({
+          code: "AUTH",
+          message: `unit ${safeLabel(unit.id)} is a model call but the graph's network scope is "none" (no egress authorized)`,
+        });
+      }
+      if (
+        unit.kind === "deterministic" &&
+        Array.isArray(unit.allowedTools) &&
+        unit.allowedTools.length > 0
+      ) {
+        issues.push({
+          code: "AUTH",
+          message: `deterministic unit ${safeLabel(unit.id)} declares allowedTools; a deterministic unit invokes no tools`,
+        });
+      }
+      const se = isObjectEntry(unit.sideEffects) ? unit.sideEffects : undefined;
+      const classification = se?.["classification"];
+      const approvalRequired = se?.["approvalRequired"];
+      if (
+        (classification === "irreversible" || classification === "non-idempotent") &&
+        approvalRequired !== true
+      ) {
+        issues.push({
+          code: "AUTH",
+          message: `unit ${safeLabel(unit.id)} declares side effects "${safeLabel(classification)}" without requiring approval`,
+        });
+      }
+    }
+    const evidenceList = Array.isArray(graph.evidence) ? graph.evidence : [];
+    for (const ev of evidenceList) {
+      if (!isObjectEntry(ev)) continue; // reported by SCHEMA
+      if (ev["scope"] === "client" && !singleClient) {
+        issues.push({
+          code: "AUTH",
+          message: `evidence ${safeLabel(ev["evidenceId"])} is client-scoped but the graph is not bound to a single client (client.scope ${safeLabel(clientScope)})`,
         });
       }
     }
@@ -953,17 +1528,21 @@ export async function validateArtifacts(
   return issues;
 }
 
-const CAPABILITY_GRANTS: Record<string, readonly string[]> = {
-  "capability:money": ["money.add", "money.subtract", "money.invariant"],
-  "capability:ledger": ["ledger.append"],
-  "capability:retrieval": ["lexical.search"],
-  "local-read": ["registry.read"],
-};
+const CAPABILITY_GRANTS: Record<string, readonly string[]> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, readonly string[]>, {
+    "capability:money": ["money.add", "money.subtract", "money.invariant"],
+    "capability:ledger": ["ledger.append"],
+    "capability:retrieval": ["lexical.search"],
+    "local-read": ["registry.read"],
+  }),
+);
 
 function capabilityGranted(cap: string, permissions: readonly string[]): boolean {
   // A grant-bundle requirement is satisfied by the graph declaring that
   // permission itself; a concrete capability is satisfied by any permission
-  // whose grant list contains it.
+  // whose grant list contains it. Own-key reads only.
   if (Object.hasOwn(CAPABILITY_GRANTS, cap)) return permissions.includes(cap);
-  return permissions.some((p) => (CAPABILITY_GRANTS[p] ?? []).includes(cap));
+  return permissions.some(
+    (p) => Object.hasOwn(CAPABILITY_GRANTS, p) && CAPABILITY_GRANTS[p]!.includes(cap),
+  );
 }

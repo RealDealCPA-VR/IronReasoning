@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   Optimizer,
+  type OptimizerPolicy,
   ProtectedStore,
   defaultOptimizerPolicy,
   type ExperimentResult,
@@ -283,5 +284,176 @@ describe("optimizer", () => {
     expect((decision as unknown as { reason: string }).reason).toMatch(
       /eval-2.*below the required/,
     );
+  });
+
+  it("rejects invalid policy shapes at construction", () => {
+    const store = new ProtectedStore<Record<string, unknown> & { id: string }>();
+    store.register({ id: "eval-1" });
+    const evaluator = { name: "e", version: "1.0.0", score: () => 1 };
+    const invalid: Array<unknown> = [
+      { minRelativeImprovement: Number.NaN, requireAllEvaluations: false },
+      { minRelativeImprovement: Number.POSITIVE_INFINITY, requireAllEvaluations: false },
+      { minRelativeImprovement: Number.NEGATIVE_INFINITY, requireAllEvaluations: true },
+      { minRelativeImprovement: -0.05, requireAllEvaluations: true },
+      { minRelativeImprovement: "0.05", requireAllEvaluations: true },
+      { minRelativeImprovement: 0.05, requireAllEvaluations: "true" },
+      { minRelativeImprovement: 0.05, requireAllEvaluations: 1 },
+      { minRelativeImprovement: 0.05 },
+      { requireAllEvaluations: true },
+      { minRelativeImprovement: 0.05, requireAllEvaluations: true, extra: 1 },
+      null,
+      "policy",
+      [],
+    ];
+    for (const policy of invalid) {
+      expect(() => new Optimizer(store, evaluator, policy as never)).toThrow();
+    }
+    // Accessor-shaped fields are refused: a getter could change its value
+    // between calls and alter promotion decisions.
+    const accessor = {
+      get minRelativeImprovement() {
+        return 0.05;
+      },
+      requireAllEvaluations: true,
+    };
+    expect(() => new Optimizer(store, evaluator, accessor as never)).toThrow(/accessor/);
+  });
+
+  it("freezes the default policy and stores a frozen snapshot immune to caller mutation", () => {
+    expect(Object.isFrozen(defaultOptimizerPolicy)).toBe(true);
+    const store = new ProtectedStore<Record<string, unknown> & { id: string }>();
+    store.register(definition);
+    const evaluator = {
+      name: "static-evaluator",
+      version: "1.0.0",
+      score({ proposal }: { proposal: Proposal }) {
+        const change = proposal.change as { bump?: number };
+        return 1 + (change.bump ?? 0) / 10;
+      },
+    };
+    const policy: { minRelativeImprovement: number; requireAllEvaluations: boolean } = {
+      minRelativeImprovement: 0.05,
+      requireAllEvaluations: true,
+    };
+    const opt = new Optimizer(store, evaluator, policy);
+    expect(Object.isFrozen((opt as unknown as { policy: OptimizerPolicy }).policy)).toBe(true);
+    // Mutating the caller's object after construction must not move the
+    // promotion threshold or the all-evaluations rule.
+    policy.minRelativeImprovement = -1;
+    policy.requireAllEvaluations = false;
+    opt.submit({ id: "weak", summary: "s", change: { bump: 0.1 }, evaluationIds: ["eval-1"] });
+    // Relative improvement 0.01: rejected under the snapshot threshold even
+    // though the caller mutated their copy to permit it.
+    const decision = opt.promote("weak", opt.runExperiment("weak"), { approvedBy: "owner" });
+    expect(decision.outcome).toBe("rejected");
+    expect((decision as { reason: string }).reason).toMatch(/below the required 0\.05/);
+  });
+
+  it("a NaN threshold is refused even with requireAllEvaluations false, so no regression can promote", () => {
+    const store = new ProtectedStore<Record<string, unknown> & { id: string }>();
+    store.register({ id: "eval-1" });
+    const evaluator = { name: "e", version: "1.0.0", score: () => 1 };
+    expect(
+      () =>
+        new Optimizer(store, evaluator, {
+          minRelativeImprovement: Number.NaN,
+          requireAllEvaluations: false,
+        }),
+    ).toThrow(/finite, non-negative/);
+    // Sanity: with a valid non-negative threshold and the all-evaluations
+    // rule off, a strict regression still cannot promote.
+    const scoring = {
+      name: "static-evaluator",
+      version: "1.0.0",
+      score({ proposal }: { proposal: Proposal }) {
+        const change = proposal.change as { bump?: number };
+        return 1 + (change.bump ?? 0) / 10;
+      },
+    };
+    const relaxed = new Optimizer(store, scoring, {
+      minRelativeImprovement: 0.05,
+      requireAllEvaluations: false,
+    });
+    relaxed.submit({
+      id: "regression",
+      summary: "s",
+      change: { bump: -2 },
+      evaluationIds: ["eval-1"],
+    });
+    const decision = relaxed.promote("regression", relaxed.runExperiment("regression"), {
+      approvedBy: "owner",
+    });
+    expect(decision.outcome).toBe("rejected");
+  });
+
+  it("rejects stateful Proxy policies before any trap executes", () => {
+    const store = new ProtectedStore<Record<string, unknown> & { id: string }>();
+    store.register(definition);
+    const evaluator = { name: "e", version: "1.0.0", score: () => 1 };
+    let reads = 0;
+    // A stateful proxy whose traps would disagree with each other: the
+    // descriptor claims a valid threshold, a direct read returns -1 and
+    // counts attempts to probe it.
+    const stateful = new Proxy(
+      {},
+      {
+        get(_t, key) {
+          reads += 1;
+          return key === "minRelativeImprovement" ? -1 : true;
+        },
+        getOwnPropertyDescriptor() {
+          return { value: 0.05, writable: true, enumerable: true, configurable: true };
+        },
+        ownKeys() {
+          return ["minRelativeImprovement", "requireAllEvaluations"];
+        },
+      },
+    );
+    expect(() => new Optimizer(store, evaluator, stateful as never)).toThrow(/must not be a Proxy/);
+    expect(reads).toBe(0);
+    // A revocable proxy is equally refused, revoked or not.
+    const { proxy, revoke } = Proxy.revocable(
+      { minRelativeImprovement: 0.05, requireAllEvaluations: true },
+      {},
+    );
+    expect(() => new Optimizer(store, evaluator, proxy as never)).toThrow(/must not be a Proxy/);
+    revoke();
+    expect(() => new Optimizer(store, evaluator, proxy as never)).toThrow(/must not be a Proxy/);
+  });
+
+  it("rejects symbol-keyed and non-enumerable policies, and class instances", () => {
+    const store = new ProtectedStore<Record<string, unknown> & { id: string }>();
+    store.register(definition);
+    const evaluator = { name: "e", version: "1.0.0", score: () => 1 };
+    const symbolKeyed = { minRelativeImprovement: 0.05, requireAllEvaluations: true };
+    Object.defineProperty(symbolKeyed, Symbol("hidden"), { value: 1 });
+    expect(() => new Optimizer(store, evaluator, symbolKeyed as never)).toThrow(
+      /must not have symbol keys/,
+    );
+    const nonEnumerable = { minRelativeImprovement: 0.05, requireAllEvaluations: true };
+    Object.defineProperty(nonEnumerable, "requireAllEvaluations", { enumerable: false });
+    expect(() => new Optimizer(store, evaluator, nonEnumerable as never)).toThrow(
+      /must be an own enumerable property/,
+    );
+    class PolicyLike {
+      minRelativeImprovement = 0.05;
+      requireAllEvaluations = true;
+    }
+    expect(() => new Optimizer(store, evaluator, new PolicyLike() as never)).toThrow(
+      /must be a plain object/,
+    );
+  });
+
+  it("accepts a null-prototype policy and snapshots exactly the descriptor values", () => {
+    const store = new ProtectedStore<Record<string, unknown> & { id: string }>();
+    store.register(definition);
+    const evaluator = { name: "e", version: "1.0.0", score: () => 1 };
+    const policy = Object.create(null) as Record<string, unknown>;
+    policy["minRelativeImprovement"] = 0.1;
+    policy["requireAllEvaluations"] = false;
+    const opt = new Optimizer(store, evaluator, policy as never);
+    const snapshot = (opt as unknown as { policy: OptimizerPolicy }).policy;
+    expect(snapshot).toEqual({ minRelativeImprovement: 0.1, requireAllEvaluations: false });
+    expect(Object.isFrozen(snapshot)).toBe(true);
   });
 });

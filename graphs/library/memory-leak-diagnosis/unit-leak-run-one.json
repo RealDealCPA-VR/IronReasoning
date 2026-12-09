@@ -2,8 +2,17 @@
   "id": "leak-run-one",
   "version": "1.0.0",
   "name": "Run one sandbox test",
-  "description": "Executes a single discriminating test and records its measured outcome. Malformed output fails the iteration rather than being coerced.",
+  "description": "Produces the declared outcome of one discriminating test by local-model inference, for the sandbox loop's exit condition to evaluate. The test itself is not executed here; measured execution would require an execution side effect this unit does not declare.",
   "kind": "model-call",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "test",
@@ -23,10 +32,47 @@
     "maxTokens": 2000,
     "timeoutMs": 60000
   },
+  "dependencies": [
+    {
+      "id": "leak-run-one@1",
+      "version": "1.0.0",
+      "kind": "prompt-template"
+    }
+  ],
+  "assumptions": [
+    "Semantic output of a local model; correctness is enforced by the declared verification mode, not by the model itself.",
+    "Structured output is validated before any downstream node consumes it."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "bounded-confidence",
+    "minConfidence": 0.6
+  },
+  "allowedTools": ["local-model:inference"],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "memory-leak-diagnosis-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/memory-leak-diagnosis"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "promptTemplateId": "leak-run-one@1",
   "verification": {
     "mode": "deterministic",
     "description": "Result must match the declared outcome schema for the test."
   },
-  "contentHash": "sha256:4abdd4b0e26987bff4c6b1e3fa3ae7fea7ac70c25e291f0cc9e181e53b23af73"
+  "contentHash": "sha256:34f08009d295e4c86b822e95d07b6e50a8b979d96edaafe94e55e4044f65013c"
 }

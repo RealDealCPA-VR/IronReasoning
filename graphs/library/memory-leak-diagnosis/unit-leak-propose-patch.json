@@ -4,6 +4,15 @@
   "name": "Propose minimal patch",
   "description": "Drafts the smallest change consistent with the confirmed hypotheses, with notes on scope and risk. The patch is a proposal; applying it happens outside this graph under normal engineering review.",
   "kind": "model-call",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "confirmedHypotheses",
@@ -33,10 +42,47 @@
     "maxTokens": 8000,
     "timeoutMs": 60000
   },
+  "dependencies": [
+    {
+      "id": "leak-propose-patch@1",
+      "version": "1.0.0",
+      "kind": "prompt-template"
+    }
+  ],
+  "assumptions": [
+    "Semantic output of a local model; correctness is enforced by the declared verification mode, not by the model itself.",
+    "Structured output is validated before any downstream node consumes it."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 86400,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "bounded-confidence",
+    "minConfidence": 0.6
+  },
+  "allowedTools": ["local-model:inference"],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "memory-leak-diagnosis-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/memory-leak-diagnosis"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "promptTemplateId": "leak-propose-patch@1",
   "verification": {
     "mode": "global-check",
     "description": "Graph-level review confirms the patch cites only confirmed hypotheses."
   },
-  "contentHash": "sha256:3bdbfb906d87eba79f7ae211176fa1287273889277ee67cbcc8cbb31bef97c1a"
+  "contentHash": "sha256:6a5f277d3f387762656be1e88d72d46940962307c2b02c24c8c9cfa5f350176a"
 }

@@ -1,0 +1,4 @@
+{"entryId":"GL-2026-09-001","postedAt":"2026-09-03","account":"6010","description":"Office supplies","amount":"-120.00"}
+{"entryId":"GL-2026-09-002","postedAt":"2026-09-10","account":"6200","description":"Software subscription","amount":"-89.00"}
+{"entryId":"GL-2026-09-003","postedAt":"2026-09-15","account":"4000","description":"Client payment received","amount":"5200.00"}
+{"entryId":"GL-2026-09-004","postedAt":"2026-09-30","account":"6900","description":"Bank fee (accrued, uncleared)","amount":"-25.00"}

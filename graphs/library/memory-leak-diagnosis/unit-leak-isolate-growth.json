@@ -4,6 +4,15 @@
   "name": "Isolate abnormal resource growth",
   "description": "Compares the growth series against the baseline with threshold and trend checks. Produces a ranked suspect list or declares no abnormal growth, which ends the graph honestly.",
   "kind": "deterministic",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "baselineMetrics",
@@ -33,9 +42,40 @@
     "maxTokens": 500,
     "timeoutMs": 10000
   },
+  "dependencies": [],
+  "assumptions": [
+    "Deterministic capability call: the same inputs always produce the same output.",
+    "Inputs are validated against their declared port types before the call."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "deterministic-exact",
+    "minConfidence": 1
+  },
+  "allowedTools": [],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "memory-leak-diagnosis-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/memory-leak-diagnosis"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "verification": {
     "mode": "deterministic",
     "description": "Threshold arithmetic recomputed against raw series rows."
   },
-  "contentHash": "sha256:b378cc3b2baa7b37c20c5a53803261ff428b970a7c9959934727222a0b476a22"
+  "contentHash": "sha256:7892cb9b6fb83e6d6b92cad16b80f4d317345e16cc01d61f966b26cf7f134085"
 }

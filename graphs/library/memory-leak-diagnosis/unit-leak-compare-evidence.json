@@ -4,6 +4,15 @@
   "name": "Compare evidence across results",
   "description": "Splits hypotheses into confirmed and refuted by joining sandbox results against the original growth series. Refuted hypotheses are kept with reasons.",
   "kind": "deterministic",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "hypotheses",
@@ -38,9 +47,40 @@
     "maxTokens": 500,
     "timeoutMs": 10000
   },
+  "dependencies": [],
+  "assumptions": [
+    "Deterministic capability call: the same inputs always produce the same output.",
+    "Inputs are validated against their declared port types before the call."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "deterministic-exact",
+    "minConfidence": 1
+  },
+  "allowedTools": [],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "memory-leak-diagnosis-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/memory-leak-diagnosis"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "verification": {
     "mode": "deterministic",
     "description": "Confirmed count plus refuted count must equal hypothesis count."
   },
-  "contentHash": "sha256:42419646594cc81821127c13867dd74a7a995cf10d28dd5ccb860556899571ad"
+  "contentHash": "sha256:d22285a8fe5edc8a193fd9ec82d3a53a703ccadb143588c1cb6a02a69ed8199f"
 }

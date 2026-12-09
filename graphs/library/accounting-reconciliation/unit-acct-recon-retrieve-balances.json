@@ -4,6 +4,15 @@
   "name": "Retrieve expected and recorded balances",
   "description": "Extracts the closing balance from the bank statement evidence and the general ledger balance as of the same date. Values are bound as evidence, never inferred.",
   "kind": "model-call",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "statementExtract",
@@ -37,11 +46,53 @@
     "maxTokens": 2000,
     "timeoutMs": 30000
   },
+  "dependencies": [
+    {
+      "id": "lexical.search",
+      "version": "1.0.0",
+      "kind": "capability"
+    },
+    {
+      "id": "acct-recon-retrieve-balances@1",
+      "version": "1.0.0",
+      "kind": "prompt-template"
+    }
+  ],
+  "assumptions": [
+    "Semantic output of a local model; correctness is enforced by the declared verification mode, not by the model itself.",
+    "Structured output is validated before any downstream node consumes it."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 86400,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "bounded-confidence",
+    "minConfidence": 0.6
+  },
+  "allowedTools": ["local-model:inference"],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "accounting-reconciliation-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/accounting-reconciliation"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "requiredCapabilities": ["lexical.search"],
   "promptTemplateId": "acct-recon-retrieve-balances@1",
   "verification": {
     "mode": "deterministic",
     "description": "Extracted values must match their cited evidence verbatim; mismatch fails the node."
   },
-  "contentHash": "sha256:eae7dad9aa16b85b2cb149a515d65156742cefbb09263ec5d46d306db2c5a2de"
+  "contentHash": "sha256:b3be3087e8335bd4bc0f661a27e19935ee2b47982a8ef892f56d08ac1e0deedf"
 }

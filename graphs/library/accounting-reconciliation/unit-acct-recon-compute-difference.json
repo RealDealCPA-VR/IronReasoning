@@ -4,6 +4,15 @@
   "name": "Compute balance difference",
   "description": "Subtracts the recorded ledger balance from the expected statement balance with decimal money arithmetic. No floating point.",
   "kind": "deterministic",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "expected",
@@ -28,10 +37,53 @@
     "maxTokens": 100,
     "timeoutMs": 1000
   },
+  "dependencies": [
+    {
+      "id": "money.subtract",
+      "version": "1.0.0",
+      "kind": "capability"
+    }
+  ],
+  "assumptions": [
+    "Deterministic capability call: the same inputs always produce the same output.",
+    "Inputs are validated against their declared port types before the call.",
+    "Money arithmetic uses decimal types, never floating point."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "deterministic-exact",
+    "minConfidence": 1
+  },
+  "allowedTools": [],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "acct-recon-compute-difference-fixture",
+      "kind": "eval-case",
+      "path": "graphs/library/accounting-reconciliation/eval-case-compute-difference.json"
+    },
+    {
+      "id": "accounting-reconciliation-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/accounting-reconciliation"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "requiredCapabilities": ["money.subtract"],
   "verification": {
     "mode": "deterministic",
     "description": "Single capability call; the result is recomputed and compared on every run."
   },
-  "contentHash": "sha256:74cf5f707a64a44efed5b9c7f7f301f069d522630a03044e24904f21cc8f73df"
+  "contentHash": "sha256:1bc341a50ba6558cfe46326f5efdc39c34885a95f3d3672be6501114594fb5f0"
 }

@@ -2,15 +2,18 @@
   "id": "leak-run-exit",
   "version": "1.0.0",
   "name": "Sandbox loop exit condition",
-  "description": "Continues while unexecuted tests remain and the iteration cap has not been reached.",
+  "description": "Exit condition for the sandbox loop. Iteration is structurally bounded by the maxIterations cap declared on the loop node; tests-remaining state is loop-internal and is not a graph port. Loop execution is not implemented in this scaffold: this artifact models loop structure only.",
   "kind": "deterministic",
-  "inputs": [
-    {
-      "name": "testsRemaining",
-      "type": "number",
-      "required": true
-    }
-  ],
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
+  "inputs": [],
   "outputs": [
     {
       "name": "continue",
@@ -23,8 +26,39 @@
     "maxTokens": 100,
     "timeoutMs": 1000
   },
+  "dependencies": [],
+  "assumptions": [
+    "No capability call is made: the exit condition declares no inputs because nothing in the graph produces iteration state, and the loop's only bound is the loop node's declared maxIterations cap.",
+    "Loop execution is not implemented; the condition is validated and compiled structurally, never evaluated."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "deterministic-exact",
+    "minConfidence": 1
+  },
+  "allowedTools": [],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "memory-leak-diagnosis-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/memory-leak-diagnosis"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "verification": {
     "mode": "deterministic"
   },
-  "contentHash": "sha256:1aa3bd2ab7b66eef5576bcf2b9ba1e8645edc0c6ddd51de238c779f32ad29e12"
+  "contentHash": "sha256:d00ff4cd649de08f92615a2349139925d7cc03c7d7bed7e22e03b6393e752808"
 }

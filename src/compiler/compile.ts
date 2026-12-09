@@ -13,12 +13,23 @@
  *     than guessed at by deleting internal edges
  *   - graphs over the declared limits (nodes, edges, max fan-in/out)
  *   - required capabilities not granted by the declared permission set
+ *   - static input lists longer than the node's input slots, and edges whose
+ *     output-field selection does not match the producer's declared outputs
+ *
+ * Producers may declare the named fields of their output envelope
+ * (`outputs`); a downstream slotted edge then selects exactly one of them
+ * (`fromOutput`), deterministically, with no operation-name inference.
+ * Producers that declare no outputs (custom capabilities) pass their whole
+ * output envelope downstream, exactly as before.
  *
  * Failure is fail-closed: one CompileError with a machine-readable code and
  * human detail, first offending element reported.
  */
 
 import { GLOBAL_LIMIT_BOUNDS } from "../domain/limits.js";
+import types from "node:util/types";
+import { GRAPH_PERMISSIONS } from "../domain/permissions.js";
+import type { PersistedPermission } from "../domain/persisted.js";
 import {
   assertCanonicalJson,
   CanonicalJsonError,
@@ -50,6 +61,25 @@ export interface GraphNodeDef {
   outputType: string;
   /** Accepted input types in edge order. */
   inputTypes: readonly string[];
+  /**
+   * Input port names, slot by slot, in edge order. Optional: when absent
+   * the compiled artifact carries an empty list and the runtime passes the
+   * node's input as a positional ARRAY. When present it must have exactly
+   * `inputTypes.length` unique non-empty names and the runtime passes the
+   * node's input as an OBJECT `{ [portName]: slotValue }` (the explicit
+   * slot-to-port mapping named-input capabilities such as money.add and
+   * money.subtract consume).
+   */
+  inputPorts?: readonly string[];
+  /**
+   * Names of the fields the capability's output envelope carries. Optional:
+   * when absent the capability's output is opaque (custom capabilities) and
+   * downstream slots receive the whole output. When present with more than
+   * one name, every slotted edge out of this node must name its selection
+   * via the edge's `fromOutput`; with exactly one name that output is
+   * selected deterministically without an explicit edge field.
+   */
+  outputs?: readonly string[];
   /** Static inputs (literals); kept verbatim in the compiled artifact. */
   staticInputs?: readonly unknown[];
   /** Required capability grants for this node. */
@@ -59,8 +89,23 @@ export interface GraphNodeDef {
 export interface GraphEdgeDef {
   from: string;
   to: string;
-  /** Index of the input slot on `to` this edge feeds. */
-  inputIndex: number;
+  /**
+   * Index of the input slot on `to` this edge feeds. When omitted the edge
+   * is a DEPENDENCY-ONLY edge: it enforces ordering (references, fan
+   * limits, cycle checks, loop contraction and topological order all see
+   * it) but feeds no input slot, so slot validation, duplicate-producer
+   * checks and type checks do not apply and the compiled artifact carries
+   * the edge without an `inputIndex`.
+   */
+  inputIndex?: number;
+  /**
+   * Field of the producer's output envelope that feeds this edge's input
+   * slot. Only meaningful on slotted edges. When absent and the producer
+   * declares exactly one output, that output is selected; when the producer
+   * declares no outputs (custom capabilities) the whole envelope is passed.
+   * The producer's `outputs` must include the named field.
+   */
+  fromOutput?: string;
 }
 
 export interface GraphLimits {
@@ -76,6 +121,13 @@ export interface CompiledNode {
   op: CapabilityName;
   outputType: string;
   inputTypes: readonly string[];
+  /** Slot-to-port mapping; empty when the node consumes a positional array. */
+  inputPorts: readonly string[];
+  /**
+   * Declared output-envelope fields; empty when the capability's output is
+   * opaque and downstream slots receive the whole output.
+   */
+  outputs: readonly string[];
   staticInputs: readonly unknown[];
   requiredCapabilities: readonly CapabilityName[];
   /** Execution order index (0-based) in deterministic topological order. */
@@ -90,11 +142,13 @@ export interface CompiledGraph {
   boundedLoops: readonly BoundedLoop[];
   /**
    * `sha256:`-prefixed hex digest of the canonical JSON of the compiled plan
-   * (nodes, edges, boundedLoops and limits; the hash field cannot include its
+   * (nodes, edges, boundedLoops, limits and permissions; the hash field cannot include its
    * own value).
    */
   contentHash: string;
   limits: GraphLimits;
+  /** The graph's own permission grants, part of the hashed artifact. */
+  permissions: readonly string[];
 }
 
 export interface CompileInput {
@@ -104,6 +158,15 @@ export interface CompileInput {
   limits: GraphLimits;
   /** Capability grants in force for this compilation. */
   grantedCapabilities: readonly CapabilityName[];
+  /**
+   * Graph-level permission grants (the closed vocabulary of
+   * schemas/graph.schema.json, e.g. "network-local-model"). Optional and
+   * defaults to the empty set: model execution is authorized by the
+   * compiled artifact, never by scheduler-wide ambient authority. Every
+   * name must be a member of the closed GRAPH_PERMISSIONS set; anything
+   * else is rejected with UNKNOWN_PERMISSION before anything is compiled.
+   */
+  graphPermissions?: readonly string[];
   /**
    * Capability names the deployment knows how to execute. Optional; when
    * omitted, the granted set is treated as the known set (backward
@@ -124,13 +187,19 @@ export type CompileErrorCode =
   | "UNKNOWN_REFERENCE"
   | "UNKNOWN_CAPABILITY"
   | "CAPABILITY_NOT_GRANTED"
+  | "UNKNOWN_PERMISSION"
   | "TYPE_MISMATCH"
   | "EDGE_INPUT_INDEX_OUT_OF_RANGE"
   | "CYCLE_DETECTED"
   | "AMBIGUOUS_LOOP_CYCLE"
   | "CANONICALIZATION_FAILED"
   | "BOUNDED_LOOP_MALFORMED"
-  | "BOUNDED_LOOP_OVERLAP";
+  | "BOUNDED_LOOP_OVERLAP"
+  | "INPUT_PORTS_INVALID"
+  | "STATIC_INPUT_OVERFLOW"
+  | "OUTPUT_SELECT_INVALID"
+  | "UNKNOWN_OUTPUT_FIELD"
+  | "AMBIGUOUS_OUTPUT";
 
 export class CompileError extends Error {
   constructor(
@@ -210,9 +279,75 @@ function deepFreeze(value: unknown): void {
 
 // ---------------------------------------------------------------------------
 
+const LIMIT_KEYS: readonly string[] = [
+  "maxNodes",
+  "maxEdges",
+  "maxFanIn",
+  "maxFanOut",
+  "maxLoopIterations",
+];
+
+/**
+ * Exact limits shape: a plain (non-Proxy, Object.prototype or null
+ * prototype) object whose own data properties are EXACTLY the five known
+ * limit keys — no missing key, no extra key, no symbol key, no accessor.
+ * Rejected before a single value is read, so a hostile getter or Proxy
+ * trap can never observe the limit walk, and the artifact's `limits`
+ * block is always the exact canonical runtime shape (the artifact clones
+ * `limits` verbatim, so a laxer shape here would flow into the compiled
+ * plan and fail the runtime's own shape validation there instead).
+ */
+function assertExactLimitsShape(limits: unknown): asserts limits is GraphLimits {
+  if (limits === null || typeof limits !== "object") {
+    throw new CompileError("CANONICALIZATION_FAILED", "limits must be an object");
+  }
+  if (types.isProxy(limits)) {
+    throw new CompileError("CANONICALIZATION_FAILED", "limits must not be a Proxy");
+  }
+  const proto = Object.getPrototypeOf(limits);
+  if (proto !== Object.prototype && proto !== null) {
+    throw new CompileError("CANONICALIZATION_FAILED", "limits must be a plain object");
+  }
+  for (const name of Object.getOwnPropertyNames(limits)) {
+    if (!LIMIT_KEYS.includes(name)) {
+      throw new CompileError("CANONICALIZATION_FAILED", `limits has unknown property "${name}"`);
+    }
+  }
+  for (const key of LIMIT_KEYS) {
+    const d = Object.getOwnPropertyDescriptor(limits, key);
+    if (d === undefined) {
+      throw new CompileError("CANONICALIZATION_FAILED", `limits is missing "${key}"`);
+    }
+    if (d.get !== undefined || d.set !== undefined || !("value" in d)) {
+      throw new CompileError("CANONICALIZATION_FAILED", `limits.${key} must be a data property`);
+    }
+    if (!d.enumerable) {
+      throw new CompileError("CANONICALIZATION_FAILED", `limits.${key} must be enumerable`);
+    }
+  }
+  if (Object.getOwnPropertySymbols(limits).length > 0) {
+    throw new CompileError("CANONICALIZATION_FAILED", "limits must not have symbol keys");
+  }
+}
+
 export async function compileGraph(input: CompileInput): Promise<CompiledGraph> {
+  assertExactLimitsShape(input.limits);
   const { nodes, edges, limits, grantedCapabilities } = input;
   const grants = new Set(grantedCapabilities);
+  // The graph's own permission grants: validated against the closed
+  // vocabulary, deduplicated and sorted so the artifact's authorization
+  // surface is canonical and therefore part of its content hash.
+  const permissions: string[] = [];
+  for (const p of input.graphPermissions ?? []) {
+    if (typeof p !== "string" || !GRAPH_PERMISSIONS.includes(p as PersistedPermission)) {
+      throw new CompileError(
+        "UNKNOWN_PERMISSION",
+        `graph permission "${String(p)}" is not in the closed permission vocabulary`,
+      );
+    }
+    if (!permissions.includes(p)) permissions.push(p);
+  }
+  permissions.sort();
   // The known set defaults to the granted set so callers that never pass
   // knownCapabilities keep the previous behavior exactly.
   const known = new Set(input.knownCapabilities ?? grantedCapabilities);
@@ -273,6 +408,43 @@ export async function compileGraph(input: CompileInput): Promise<CompiledGraph> 
   // Nodes: uniqueness and id shape.
   const byId = new Map<string, GraphNodeDef>();
   for (const n of nodes) {
+    // Every compiled node must satisfy the runtime lowering's shape rules,
+    // so the compiler enforces them here rather than letting compile output
+    // fail later at execution time.
+    if (n.staticInputs !== undefined && n.staticInputs.length > n.inputTypes.length) {
+      throw new CompileError(
+        "STATIC_INPUT_OVERFLOW",
+        `node "${n.id}" has ${n.staticInputs.length} static inputs but only ` +
+          `${n.inputTypes.length} input slots`,
+      );
+    }
+    if (n.outputs !== undefined) {
+      if (
+        !Array.isArray(n.outputs) ||
+        n.outputs.length === 0 ||
+        n.outputs.some((o) => typeof o !== "string" || o.length === 0) ||
+        new Set(n.outputs).size !== n.outputs.length
+      ) {
+        throw new CompileError(
+          "OUTPUT_SELECT_INVALID",
+          `node "${n.id}" outputs must be a non-empty array of unique non-empty strings when present`,
+        );
+      }
+    }
+    if (n.inputPorts !== undefined) {
+      if (
+        !Array.isArray(n.inputPorts) ||
+        n.inputPorts.length !== n.inputTypes.length ||
+        n.inputPorts.some((p) => typeof p !== "string" || p.length === 0) ||
+        new Set(n.inputPorts).size !== n.inputPorts.length
+      ) {
+        throw new CompileError(
+          "INPUT_PORTS_INVALID",
+          `node "${n.id}" inputPorts must be exactly ${n.inputTypes.length} unique ` +
+            "non-empty strings (one per input slot)",
+        );
+      }
+    }
     if (n.staticInputs !== undefined) {
       n.staticInputs.forEach((s, i) =>
         assertCanonicalCompileValue(s, `node "${n.id}" staticInputs[${i}]`),
@@ -317,7 +489,11 @@ export async function compileGraph(input: CompileInput): Promise<CompiledGraph> 
     }
   }
 
-  // Edges: references, slot ranges, fan limits, type compatibility.
+  // Edges: references, slot ranges, fan limits, type compatibility. A
+  // dependency-only edge (no inputIndex) participates in reference
+  // validation, fan limits, cycle detection and ordering but feeds no
+  // slot: it never pretends to occupy an input position, so no slot,
+  // duplicate-producer or type check runs for it.
   const fanIn = new Map<string, number>();
   const fanOut = new Map<string, number>();
   // One producer per consumer input slot: two edges feeding the same
@@ -330,6 +506,19 @@ export async function compileGraph(input: CompileInput): Promise<CompiledGraph> 
     if (!from || !to) {
       const missing = !from ? e.from : e.to;
       throw new CompileError("UNKNOWN_REFERENCE", `edge references unknown node "${missing}"`);
+    }
+    if (e.inputIndex === undefined) {
+      if (e.fromOutput !== undefined) {
+        throw new CompileError(
+          "OUTPUT_SELECT_INVALID",
+          `edge ${e.from}->${e.to} is dependency-only and cannot select an output field`,
+        );
+      }
+      // Dependency-only edge: ordering constraint only. It still counts
+      // toward fan-in/fan-out so the declared fan bounds are honest.
+      fanIn.set(e.to, (fanIn.get(e.to) ?? 0) + 1);
+      fanOut.set(e.from, (fanOut.get(e.from) ?? 0) + 1);
+      continue;
     }
     // The slot index must be a finite non-negative safe integer before it is
     // used anywhere: a NaN or fraction would poison the duplicate-slot key
@@ -362,6 +551,40 @@ export async function compileGraph(input: CompileInput): Promise<CompiledGraph> 
       throw new CompileError(
         "TYPE_MISMATCH",
         `edge ${e.from}->${e.to} slot ${e.inputIndex}: producer emits "${from.outputType}", slot expects "${to.inputTypes[e.inputIndex]}"`,
+      );
+    }
+    // Deterministic output selection: a producer that declares named
+    // outputs must have its envelope field picked by the edge (or, when it
+    // declares exactly one, that field is selected implicitly). A producer
+    // with no declared outputs (custom capability) passes its whole
+    // envelope; naming a field against it is a compile error, not a
+    // runtime surprise.
+    if (e.fromOutput !== undefined) {
+      if (typeof e.fromOutput !== "string" || e.fromOutput.length === 0) {
+        throw new CompileError(
+          "OUTPUT_SELECT_INVALID",
+          `edge ${e.from}->${e.to} fromOutput must be a non-empty string when present`,
+        );
+      }
+      if (from.outputs === undefined) {
+        throw new CompileError(
+          "UNKNOWN_OUTPUT_FIELD",
+          `edge ${e.from}->${e.to} selects output "${e.fromOutput}" but producer "${e.from}" ` +
+            "declares no outputs; its whole envelope is passed to consumers",
+        );
+      }
+      if (!from.outputs.includes(e.fromOutput)) {
+        throw new CompileError(
+          "UNKNOWN_OUTPUT_FIELD",
+          `edge ${e.from}->${e.to} selects output "${e.fromOutput}" which producer "${e.from}" ` +
+            `does not declare (declared: ${from.outputs.join(", ")})`,
+        );
+      }
+    } else if (from.outputs !== undefined && from.outputs.length > 1) {
+      throw new CompileError(
+        "AMBIGUOUS_OUTPUT",
+        `edge ${e.from}->${e.to} slot ${e.inputIndex} names no output but producer "${e.from}" ` +
+          `declares ${from.outputs.length} (${from.outputs.join(", ")}); one must be named`,
       );
     }
     fanIn.set(e.to, (fanIn.get(e.to) ?? 0) + 1);
@@ -434,6 +657,44 @@ export async function compileGraph(input: CompileInput): Promise<CompiledGraph> 
 
   const loops = input.boundedLoops ?? [];
 
+  // Iteration feedback: a DEPENDENCY-ONLY edge from a loop's condition node
+  // to another body node is the loop's re-entry into its body for the next
+  // iteration, not an ordering dependency -- a persisted loop legitimately
+  // declares `condition -> body` as its continue signal. Such an edge is
+  // excluded from the internal topological sort (and it never appears in
+  // the outer contraction, since both endpoints share one supernode) and
+  // is retained in the compiled artifact. Slotted edges from the condition
+  // node are ordinary ordering dependencies; only dependency-only edges
+  // are feedback.
+  // The iteration-feedback exemption is UNIQUE per loop: exactly one
+  // dependency-only edge out of the condition node, to a DIFFERENT body
+  // node, is the loop's re-entry signal. A condition SELF edge is a cycle,
+  // not feedback, and more than one feedback edge makes the iteration order
+  // ambiguous -- both are rejected here instead of being silently excused
+  // from cycle detection.
+  const feedbackEdges = new Map<number, GraphEdgeDef>();
+  for (let i = 0; i < loops.length; i++) {
+    const cond = loops[i]!.conditionNodeId;
+    const candidates = edges.filter(
+      (e) =>
+        e.inputIndex === undefined &&
+        e.from === cond &&
+        e.to !== cond &&
+        loopIndexOf.get(e.from) === i &&
+        loopIndexOf.get(e.to) === i,
+    );
+    if (candidates.length > 1) {
+      throw new CompileError(
+        "AMBIGUOUS_LOOP_CYCLE",
+        `bounded loop (condition "${cond}") declares ${candidates.length} iteration ` +
+          "feedback edges; the re-entry edge must be unique, so the iteration order is ambiguous",
+      );
+    }
+    if (candidates.length === 1) feedbackEdges.set(i, candidates[0]!);
+  }
+  const isIterationFeedback = (e: GraphEdgeDef): boolean =>
+    [...feedbackEdges.values()].some((f) => f === e);
+
   // Supernode keys: plain nodes keep their id; a loop gets a key no valid
   // node id can use ("#" is outside NODE_ID_RE).
   const loopKey = (index: number): string => `#loop${index}`;
@@ -450,6 +711,7 @@ export async function compileGraph(input: CompileInput): Promise<CompiledGraph> 
   // in the loop's own pass.
   const crossEdges = edges
     .filter((e) => {
+      if (isIterationFeedback(e)) return false;
       if (e.from === e.to && loopIndexOf.get(e.from) === undefined) return true;
       return supernodeOf(e.from) !== supernodeOf(e.to);
     })
@@ -498,12 +760,20 @@ export async function compileGraph(input: CompileInput): Promise<CompiledGraph> 
   }
 
   // Internal order per loop: topological over that loop's internal edges,
-  // deterministic by node id. An internal cycle is ambiguous (no explicit
-  // feedback-edge marker exists) and is rejected instead of guessed at.
+  // deterministic by node id. An internal cycle is ambiguous (the only
+  // feedback marker recognized is the condition node's dependency-only
+  // re-entry edge) and is rejected instead of guessed at.
   const internalOrder = new Map<number, string[]>();
   for (let i = 0; i < loops.length; i++) {
     const members = new Set(loops[i]!.bodyNodeIds);
-    const internalEdges = edges.filter((e) => members.has(e.from) && members.has(e.to));
+    const internalEdges = edges.filter(
+      (e) =>
+        members.has(e.from) &&
+        members.has(e.to) &&
+        // The condition node's dependency-only re-entry is iteration
+        // feedback, not an ordering dependency (see isIterationFeedback).
+        !isIterationFeedback(e),
+    );
     const deg = new Map<string, number>();
     for (const id of loops[i]!.bodyNodeIds) deg.set(id, 0);
     for (const e of internalEdges) deg.set(e.to, (deg.get(e.to) ?? 0) + 1);
@@ -550,6 +820,8 @@ export async function compileGraph(input: CompileInput): Promise<CompiledGraph> 
       op: n.op,
       outputType: n.outputType,
       inputTypes: n.inputTypes,
+      inputPorts: n.inputPorts !== undefined ? [...n.inputPorts] : [],
+      outputs: n.outputs !== undefined ? [...n.outputs] : [],
       // Cloned but deliberately NOT frozen: the assembled artifact is
       // validated before the final deepFreeze, and the validator rejects
       // non-writable containers.
@@ -565,10 +837,31 @@ export async function compileGraph(input: CompileInput): Promise<CompiledGraph> 
   const artifact = {
     nodes: structuredClone(compiledNodes),
     edges: structuredClone(
-      [...edges].sort(
-        (a, b) =>
-          a.from.localeCompare(b.from) || a.to.localeCompare(b.to) || a.inputIndex - b.inputIndex,
-      ),
+      edges
+        // Dependency-only edges are stored WITHOUT an inputIndex key: an
+        // explicit `undefined` value is not canonical JSON and would be
+        // silently dropped by ordinary JSON, so the distinction lives in
+        // the key's absence.
+        .map((e) =>
+          e.inputIndex === undefined
+            ? { from: e.from, to: e.to }
+            : e.fromOutput === undefined
+              ? { from: e.from, to: e.to, inputIndex: e.inputIndex }
+              : {
+                  from: e.from,
+                  to: e.to,
+                  inputIndex: e.inputIndex,
+                  fromOutput: e.fromOutput,
+                },
+        )
+        .sort(
+          (a, b) =>
+            a.from.localeCompare(b.from) ||
+            a.to.localeCompare(b.to) ||
+            (a.inputIndex === undefined ? 1 : 0) - (b.inputIndex === undefined ? 1 : 0) ||
+            (a.inputIndex ?? 0) - (b.inputIndex ?? 0) ||
+            (a.fromOutput ?? "").localeCompare(b.fromOutput ?? ""),
+        ),
     ),
     boundedLoops: structuredClone(
       [...(input.boundedLoops ?? [])].sort((a, b) =>
@@ -577,6 +870,10 @@ export async function compileGraph(input: CompileInput): Promise<CompiledGraph> 
     ),
     // limits is caller-owned data and is cloned like the rest.
     limits: structuredClone(limits),
+    // The graph's own permission grants: part of the hashed artifact, so
+    // the authorization surface travels with (and is tamper-checked by)
+    // the content hash.
+    permissions: structuredClone(permissions),
   };
   // Fail closed before hashing: nothing in the compiled artifact may be
   // silently dropped or coerced by canonical serialization.

@@ -4,6 +4,15 @@
   "name": "Regression and endurance check",
   "description": "Runs the existing regression suite and an endurance reproduction against the proposed patch. Requires the original reproduction to stop failing; otherwise reports failures and ends without a recommendation.",
   "kind": "deterministic",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "patch",
@@ -34,9 +43,40 @@
     "maxTokens": 500,
     "timeoutMs": 120000
   },
+  "dependencies": [],
+  "assumptions": [
+    "Deterministic capability call: the same inputs always produce the same output.",
+    "Inputs are validated against their declared port types before the call."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "deterministic-exact",
+    "minConfidence": 1
+  },
+  "allowedTools": [],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "memory-leak-diagnosis-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/memory-leak-diagnosis"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "verification": {
     "mode": "deterministic",
     "description": "Suite exit codes are read directly; no model judgment involved."
   },
-  "contentHash": "sha256:0f6cc763fcb1611dc34a0f18260abbd41ad7b9fdbbefb058e4321eed3c93e983"
+  "contentHash": "sha256:dd7ea469ccc08b42dedd6bbfd080796342a434a473d9a7f22a1129c72b6d853e"
 }

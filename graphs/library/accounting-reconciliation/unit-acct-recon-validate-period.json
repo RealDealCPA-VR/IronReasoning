@@ -4,6 +4,15 @@
   "name": "Validate statement period and basis",
   "description": "Checks that the statement period is well formed and falls inside an open book period, and that both sides share one currency and basis. Refuses to proceed on an incomparable basis instead of forcing a reconciliation.",
   "kind": "deterministic",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "statementPeriod",
@@ -35,9 +44,40 @@
     "maxTokens": 100,
     "timeoutMs": 1000
   },
+  "dependencies": [],
+  "assumptions": [
+    "Deterministic capability call: the same inputs always produce the same output.",
+    "Inputs are validated against their declared port types before the call."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "deterministic-exact",
+    "minConfidence": 1
+  },
+  "allowedTools": [],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "accounting-reconciliation-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/accounting-reconciliation"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "verification": {
     "mode": "deterministic",
     "description": "Pure date and enum comparisons; no model output involved."
   },
-  "contentHash": "sha256:7735286cabbe7f888392ffc64466e3361fe5063a3348f603ea6d2e0d53e34eb4"
+  "contentHash": "sha256:e46c8bbdb146b4d64e7ec9bae7182fec1793787ffd747604bb71ecaa547060a1"
 }

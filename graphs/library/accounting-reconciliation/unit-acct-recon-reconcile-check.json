@@ -4,6 +4,15 @@
   "name": "Independent reconciliation invariant",
   "description": "Re-derives recorded plus difference and requires it to equal expected. Fails the graph when the explanation does not arithmetically close.",
   "kind": "deterministic",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "expected",
@@ -33,10 +42,48 @@
     "maxTokens": 100,
     "timeoutMs": 1000
   },
+  "dependencies": [
+    {
+      "id": "money.invariant",
+      "version": "1.0.0",
+      "kind": "capability"
+    }
+  ],
+  "assumptions": [
+    "Deterministic capability call: the same inputs always produce the same output.",
+    "Inputs are validated against their declared port types before the call.",
+    "Money arithmetic uses decimal types, never floating point."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "deterministic-exact",
+    "minConfidence": 1
+  },
+  "allowedTools": [],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "accounting-reconciliation-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/accounting-reconciliation"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "requiredCapabilities": ["money.invariant"],
   "verification": {
     "mode": "deterministic",
     "description": "recorded_plus_difference_equals_expected; registered invariant, not an eval string."
   },
-  "contentHash": "sha256:049c10f23df575f9be1e7d184cf479d107c6a2b36663cff7da34c1d316303f10"
+  "contentHash": "sha256:875f3ba4dfda40fd6ed73b421f3de1468f75cab4faa691048093ec32fc4bb05c"
 }

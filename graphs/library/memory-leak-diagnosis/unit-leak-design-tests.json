@@ -4,6 +4,15 @@
   "name": "Design discriminating tests",
   "description": "Turns hypotheses into sandbox test definitions with expected outcomes and stop conditions. No test touches production data or the network.",
   "kind": "model-call",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "hypotheses",
@@ -23,10 +32,47 @@
     "maxTokens": 4000,
     "timeoutMs": 30000
   },
+  "dependencies": [
+    {
+      "id": "leak-design-discriminating-tests@1",
+      "version": "1.0.0",
+      "kind": "prompt-template"
+    }
+  ],
+  "assumptions": [
+    "Semantic output of a local model; correctness is enforced by the declared verification mode, not by the model itself.",
+    "Structured output is validated before any downstream node consumes it."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "bounded-confidence",
+    "minConfidence": 0.6
+  },
+  "allowedTools": ["local-model:inference"],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "memory-leak-diagnosis-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/memory-leak-diagnosis"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "promptTemplateId": "leak-design-discriminating-tests@1",
   "verification": {
     "mode": "deterministic",
     "description": "Each test definition must declare sandbox-only scope and a measurable outcome."
   },
-  "contentHash": "sha256:aad32adcb501b7c5141856a1e3bcfe35a0c45717a8706a1be87ecbf49a47f73d"
+  "contentHash": "sha256:e72e6b175e55c074522650216282fa7f589029ae8b75c8c0759d70006616a2ac"
 }

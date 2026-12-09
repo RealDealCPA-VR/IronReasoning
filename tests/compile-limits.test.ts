@@ -103,7 +103,13 @@ describe("compiler canonical validation rejects lossy structures", () => {
       compileGraph(
         baseInput({
           nodes: [
-            { id: "a", op: "test.op", outputType: "unit", inputTypes: [], staticInputs: [sparse] },
+            {
+              id: "a",
+              op: "test.op",
+              outputType: "unit",
+              inputTypes: ["unit"],
+              staticInputs: [sparse],
+            },
           ],
         }),
       ),
@@ -112,7 +118,13 @@ describe("compiler canonical validation rejects lossy structures", () => {
       compileGraph(
         baseInput({
           nodes: [
-            { id: "a", op: "test.op", outputType: "unit", inputTypes: [], staticInputs: [sparse] },
+            {
+              id: "a",
+              op: "test.op",
+              outputType: "unit",
+              inputTypes: ["unit"],
+              staticInputs: [sparse],
+            },
           ],
         }),
       ),
@@ -128,7 +140,7 @@ describe("compiler canonical validation rejects lossy structures", () => {
               id: "a",
               op: "test.op",
               outputType: "unit",
-              inputTypes: [],
+              inputTypes: ["unit"],
               staticInputs: [["a", null, "c"]],
             },
           ],

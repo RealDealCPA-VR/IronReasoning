@@ -47,20 +47,97 @@ export interface PersistedUnitVerification {
   readonly description?: string;
 }
 
+/** PRD 5.2 provenance metadata. */
+export interface PersistedProvenance {
+  readonly origin: "authored" | "distilled" | "migrated" | "imported";
+  readonly source?: string;
+  readonly recordedAt: string;
+}
+
+export interface PersistedOwner {
+  readonly name: string;
+  readonly contact?: string;
+}
+
+export interface PersistedDependency {
+  readonly id: string;
+  readonly version: string;
+  readonly kind: "unit" | "capability" | "prompt-template" | "schema" | "tool";
+}
+
+export interface PersistedEvidenceFreshness {
+  /** 0 means the unit binds no evidence. */
+  readonly maxAgeSeconds: number;
+  readonly onStale: "block" | "warn" | "accept";
+}
+
+export interface PersistedUncertaintyPolicy {
+  readonly mode:
+    | "deterministic-exact"
+    | "bounded-confidence"
+    | "abstain-below-threshold"
+    | "report-unresolved";
+  readonly minConfidence: number;
+}
+
+export interface PersistedSideEffects {
+  readonly classification: "none" | "read-only" | "idempotent" | "non-idempotent" | "irreversible";
+  readonly approvalRequired: boolean;
+}
+
+export interface PersistedTestReference {
+  readonly id: string;
+  readonly kind: "eval-case" | "unit-test" | "fixture";
+  readonly path?: string;
+}
+
+export interface PersistedUnitLifecycle {
+  readonly state: "draft" | "reviewed" | "active" | "deprecated" | "retired";
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+/** One empirical model/executor performance record (PRD 5.2). */
+export interface PersistedPerformanceRecord {
+  readonly executor: string;
+  readonly model?: string;
+  readonly samples: number;
+  readonly successRate: number;
+  readonly meanLatencyMs: number;
+  readonly p95LatencyMs?: number;
+  readonly meanTokens?: number;
+  readonly costUsdMean?: number;
+  readonly measuredAt: string;
+  readonly notes?: string;
+}
+
 /** Shape of schemas/reasoning-unit.schema.json. */
 export interface PersistedReasoningUnit {
   readonly id: string;
   readonly version: string;
+  readonly schemaVersion: string;
   readonly name: string;
   readonly description?: string;
   readonly kind: "deterministic" | "model-call" | "bounded-loop" | "aggregate";
+  readonly provenance: PersistedProvenance;
+  readonly owner: PersistedOwner;
+  readonly scope: "portable" | "client-local" | "instance";
   readonly inputs: readonly PersistedPort[];
   readonly outputs: readonly PersistedPort[];
   readonly limits: PersistedUnitLimits;
+  readonly dependencies: readonly PersistedDependency[];
+  readonly assumptions: readonly string[];
+  readonly evidenceFreshness: PersistedEvidenceFreshness;
+  readonly uncertaintyPolicy: PersistedUncertaintyPolicy;
+  readonly allowedTools: readonly string[];
+  readonly sideEffects: PersistedSideEffects;
+  readonly testReferences: readonly PersistedTestReference[];
+  readonly lifecycle: PersistedUnitLifecycle;
+  readonly performance: readonly PersistedPerformanceRecord[];
   readonly requiredCapabilities?: readonly string[];
   readonly promptTemplateId?: string;
   readonly verification?: PersistedUnitVerification;
-  readonly contentHash?: string;
+  readonly contentHash: string;
 }
 
 // ---------------------------------------------------------------- graphs
@@ -122,20 +199,49 @@ export interface PersistedGraphLifecycle {
   readonly updatedAt?: string;
 }
 
+/** PRD 5.3 global task contract pieces. */
+export interface PersistedDeliverable {
+  readonly name: string;
+  readonly description?: string;
+}
+
+export interface PersistedAcceptanceTest {
+  readonly id: string;
+  readonly kind: "eval-case" | "unit-test" | "fixture";
+  readonly path?: string;
+}
+
+export interface PersistedAuthorizationBoundaries {
+  readonly client: {
+    readonly scope: "single-client" | "multi-client" | "client-agnostic";
+    readonly clientId?: string;
+  };
+  readonly folder: {
+    readonly scope: "workspace" | "repository" | "system-wide";
+    readonly paths?: readonly string[];
+  };
+  readonly network: "none" | "local-only" | "network-local" | "cloud";
+}
+
 /** Shape of schemas/graph.schema.json. */
 export interface PersistedGraph {
   readonly id: string;
   readonly version: string;
   readonly name: string;
   readonly description?: string;
+  readonly goal: string;
   readonly units: readonly PersistedGraphNode[];
   readonly edges: readonly PersistedGraphEdge[];
   readonly limits: PersistedGraphLimits;
-  readonly permissions?: readonly PersistedPermission[];
-  readonly verification?: PersistedGraphVerification;
-  readonly lifecycle?: PersistedGraphLifecycle;
+  readonly globalInvariants: readonly string[];
+  readonly requiredDeliverables: readonly PersistedDeliverable[];
+  readonly acceptanceTests: readonly PersistedAcceptanceTest[];
+  readonly authorizationBoundaries: PersistedAuthorizationBoundaries;
+  readonly permissions: readonly PersistedPermission[];
+  readonly verification: PersistedGraphVerification;
+  readonly lifecycle: PersistedGraphLifecycle;
   readonly evidence?: readonly PersistedEvidenceReference[];
-  readonly contentHash?: string;
+  readonly contentHash: string;
 }
 
 // ---------------------------------------------------------------- evidence
@@ -154,10 +260,20 @@ export interface PersistedEvidenceReference {
   readonly evidenceId: string;
   readonly kind: PersistedEvidenceKind;
   readonly source: string;
+  /**
+   * Runtime contract: exactly `sha256:` plus 64 lowercase hex digits
+   * (schemas/evidence-reference.schema.json). md5-style, shortened and
+   * mixed-case values are rejected at validation.
+   */
   readonly contentHash: string;
   readonly uri?: string;
-  readonly retrievedAt?: string;
-  readonly trust?: "verified" | "unverified" | "derived";
+  readonly retrievedAt: string;
+  readonly trust: "verified" | "unverified" | "derived";
+  readonly scope: "instance" | "client" | "workspace" | "global";
+  readonly uncertainty: {
+    readonly level: "low" | "medium" | "high";
+    readonly reason?: string;
+  };
   readonly notes?: string;
 }
 

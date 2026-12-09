@@ -2,22 +2,79 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://iron-reasoning.local/schemas/reasoning-unit.schema.json",
   "title": "Reasoning Unit",
-  "description": "A reusable, versioned reasoning component with typed inputs, outputs, limits and permissions.",
+  "description": "A reusable, versioned reasoning component with typed inputs, outputs, limits, permissions and the PRD 5.2 metadata contract: schema version, provenance, owner, scope, content hash, dependencies, assumptions, evidence freshness, uncertainty policy, resource limits, allowed tools, side-effect classification, test references, lifecycle state and model/executor performance records.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "version", "name", "kind", "inputs", "outputs", "limits"],
+  "required": [
+    "id",
+    "version",
+    "schemaVersion",
+    "name",
+    "kind",
+    "provenance",
+    "owner",
+    "scope",
+    "inputs",
+    "outputs",
+    "limits",
+    "dependencies",
+    "assumptions",
+    "evidenceFreshness",
+    "uncertaintyPolicy",
+    "allowedTools",
+    "sideEffects",
+    "testReferences",
+    "lifecycle",
+    "performance",
+    "contentHash"
+  ],
   "properties": {
     "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
-    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "Semver version of this unit."
+    },
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "Semver version of this schema contract the unit was written against."
+    },
     "name": { "type": "string", "minLength": 1 },
     "description": { "type": "string" },
     "kind": {
       "type": "string",
       "enum": ["deterministic", "model-call", "bounded-loop", "aggregate"]
     },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin", "recordedAt"],
+      "properties": {
+        "origin": {
+          "type": "string",
+          "enum": ["authored", "distilled", "migrated", "imported"]
+        },
+        "source": { "type": "string", "minLength": 1 },
+        "recordedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "owner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "contact": { "type": "string", "minLength": 1 }
+      }
+    },
+    "scope": {
+      "type": "string",
+      "enum": ["portable", "client-local", "instance"]
+    },
     "inputs": {
       "type": "array",
-      "minItems": 1,
+      "minItems": 0,
       "items": { "$ref": "#/definitions/port" }
     },
     "outputs": {
@@ -35,10 +92,142 @@
         "timeoutMs": { "type": "integer", "minimum": 1 }
       }
     },
-    "requiredCapabilities": { "type": "array", "items": { "type": "string" } },
+    "dependencies": {
+      "type": "array",
+      "description": "Units, capabilities, prompt templates or schemas this unit requires. Empty when the unit stands alone.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "version", "kind"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+          "kind": {
+            "type": "string",
+            "enum": ["unit", "capability", "prompt-template", "schema", "tool"]
+          }
+        }
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "evidenceFreshness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maxAgeSeconds", "onStale"],
+      "properties": {
+        "maxAgeSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Maximum accepted age of bound evidence in seconds. 0 means the unit binds no evidence."
+        },
+        "onStale": {
+          "type": "string",
+          "enum": ["block", "warn", "accept"]
+        }
+      }
+    },
+    "uncertaintyPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "minConfidence"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "deterministic-exact",
+            "bounded-confidence",
+            "abstain-below-threshold",
+            "report-unresolved"
+          ]
+        },
+        "minConfidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "allowedTools": {
+      "type": "array",
+      "description": "Tools this unit may invoke. Empty when the unit invokes no tools, which is meaningful for deterministic units.",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "sideEffects": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["classification", "approvalRequired"],
+      "properties": {
+        "classification": {
+          "type": "string",
+          "enum": ["none", "read-only", "idempotent", "non-idempotent", "irreversible"]
+        },
+        "approvalRequired": { "type": "boolean" }
+      }
+    },
+    "testReferences": {
+      "type": "array",
+      "minItems": 1,
+      "description": "At least one real or fixture test contract that exercises this unit.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "enum": ["eval-case", "unit-test", "fixture"] },
+          "path": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "createdAt", "updatedAt"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["draft", "reviewed", "active", "deprecated", "retired"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "performance": {
+      "type": "array",
+      "description": "Empirical model/executor performance records. Empty when no measurements exist yet.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["executor", "samples", "successRate", "meanLatencyMs", "measuredAt"],
+        "properties": {
+          "executor": { "type": "string", "minLength": 1 },
+          "model": { "type": "string", "minLength": 1 },
+          "samples": { "type": "integer", "minimum": 1 },
+          "successRate": { "type": "number", "minimum": 0, "maximum": 1 },
+          "meanLatencyMs": { "type": "integer", "minimum": 0 },
+          "p95LatencyMs": { "type": "integer", "minimum": 0 },
+          "meanTokens": { "type": "integer", "minimum": 0 },
+          "costUsdMean": { "type": "number", "minimum": 0 },
+          "measuredAt": { "type": "string", "format": "date-time" },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "requiredCapabilities": {
+      "type": "array",
+      "description": "Capability names from the closed repository set this unit requires.",
+      "items": { "type": "string", "minLength": 1 }
+    },
     "promptTemplateId": { "type": "string" },
     "verification": { "$ref": "#/definitions/verification" },
-    "contentHash": { "type": "string", "pattern": "^[a-z0-9-]+:[0-9a-f]{8,128}$" }
+    "contentHash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
   },
   "definitions": {
     "port": {

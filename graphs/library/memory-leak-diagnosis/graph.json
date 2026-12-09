@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "name": "Memory leak diagnosis",
   "description": "Diagnoses a long-running memory leak: collects local metrics, isolates abnormal growth, generates and discriminates hypotheses in a bounded sandbox loop, compares evidence, proposes a minimal patch and re-checks it against the original reproduction. Retains the investigative method; no proprietary source or logs are stored in the graph.",
+  "goal": "Diagnose a long-running memory leak and propose a minimal patch verified against the original reproduction, retaining the investigative method but no proprietary source or logs.",
   "units": [
     {
       "nodeId": "collect-metrics",
@@ -231,23 +232,80 @@
     "maxWallClockMs": 600000,
     "maxEvidenceRefs": 100
   },
-  "permissions": ["local-read", "local-write", "capability:retrieval"],
+  "globalInvariants": [
+    "every confirmed hypothesis is supported by at least one discriminating test result",
+    "the proposed patch passes the original reproduction and the regression suite",
+    "sandbox execution is bounded by the loop node's maxIterations",
+    "no proprietary source or logs are stored in the graph"
+  ],
+  "requiredDeliverables": [
+    {
+      "name": "confirmedHypotheses",
+      "description": "Hypotheses confirmed by discriminating tests, each naming its evidence."
+    },
+    {
+      "name": "refutedHypotheses",
+      "description": "Hypotheses refuted by the sandbox runs."
+    },
+    {
+      "name": "patch",
+      "description": "The proposed minimal patch."
+    },
+    {
+      "name": "passed",
+      "description": "Result of the regression and endurance check."
+    },
+    {
+      "name": "report",
+      "description": "The assembled diagnosis report with evidence references."
+    }
+  ],
+  "acceptanceTests": [
+    {
+      "id": "memory-leak-diagnosis-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/memory-leak-diagnosis"
+    }
+  ],
+  "authorizationBoundaries": {
+    "client": {
+      "scope": "client-agnostic"
+    },
+    "folder": {
+      "scope": "workspace",
+      "paths": ["graphs/library/memory-leak-diagnosis"]
+    },
+    "network": "local-only"
+  },
+  "permissions": ["local-read", "local-write", "network-local-model", "capability:retrieval"],
   "evidence": [
     {
       "evidenceId": "evidence-metrics-export",
       "kind": "file",
-      "source": "local://fixtures/metrics-export.ndjson",
-      "contentHash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "source": "fixtures/metrics-export.ndjson",
+      "contentHash": "sha256:fe07aa38eb3fdb0c7b2282484b08c92d840979d9c1fa69568a42520bf1678b46",
+      "retrievedAt": "2026-12-06T00:00:00Z",
       "trust": "verified",
-      "notes": "Fixture: locally collected metrics export; hash refers to content outside this repository."
+      "scope": "workspace",
+      "uncertainty": {
+        "level": "low",
+        "reason": "The contentHash is sha256 of the shipped fixture file's bytes, re-verified by automated validation."
+      },
+      "notes": "Fixture: locally collected metrics export, shipped at this path; the hash covers the file bytes."
     },
     {
       "evidenceId": "evidence-source-context",
       "kind": "file",
-      "source": "local://fixtures/source-context.json",
-      "contentHash": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "source": "fixtures/source-context.json",
+      "contentHash": "sha256:2556e7d72e10f0a9693bf62f2cbbe9803d13a9f42fef0d849a75b58aee2b5fa2",
+      "retrievedAt": "2026-12-06T00:00:00Z",
       "trust": "unverified",
-      "notes": "Fixture: source context for patch drafting."
+      "scope": "workspace",
+      "uncertainty": {
+        "level": "medium",
+        "reason": "The contentHash is byte-verified against the shipped fixture, but the content itself is unverified and treated as data only."
+      },
+      "notes": "Fixture: source context for patch drafting, shipped at this path; the hash covers the file bytes."
     }
   ],
   "verification": {
@@ -259,5 +317,5 @@
     "createdAt": "2026-12-06T00:00:00Z",
     "updatedAt": "2026-12-06T00:00:00Z"
   },
-  "contentHash": "sha256:4d2f40745b62c039ed41c68b9a7fbc3190ff39ed0cc19a930aa36306dd8bcbf8"
+  "contentHash": "sha256:618c05f9d48d89e270cf1f356b4977bca95460a3f7ba9f9aec17da1fcbc61bf5"
 }

@@ -50,7 +50,7 @@ const EVIDENCE_KIND_TO_RUNTIME: Partial<
 };
 
 const EVIDENCE_TRUST_TO_RUNTIME: Record<
-  NonNullable<PersistedEvidenceReference["trust"]>,
+  PersistedEvidenceReference["trust"],
   EvidenceReference["trust"]
 > = {
   verified: "trusted",
@@ -64,7 +64,9 @@ const EVIDENCE_TRUST_TO_RUNTIME: Record<
  * refused rather than silently reclassified. `source` becomes the locator;
  * a `uri`, when present, is preserved verbatim in the description-free
  * locator only if there is no source. Trust "derived" and "unverified" both
- * map to "untrusted": derived content is not verified content.
+ * map to "untrusted": derived content is not verified content. The
+ * persisted `scope` and `uncertainty` are preserved verbatim on the runtime
+ * reference (PRD 5.5) so authorization checks downstream can see them.
  */
 export function persistedEvidenceToRuntime(p: PersistedEvidenceReference): EvidenceReference {
   const kind = EVIDENCE_KIND_TO_RUNTIME[p.kind];
@@ -77,12 +79,14 @@ export function persistedEvidenceToRuntime(p: PersistedEvidenceReference): Evide
     id: p.evidenceId,
     kind,
     locator: p.source,
-    trust: EVIDENCE_TRUST_TO_RUNTIME[p.trust ?? "unverified"],
+    trust: EVIDENCE_TRUST_TO_RUNTIME[p.trust],
   };
   return {
     ...base,
     ...(p.contentHash ? { contentHash: p.contentHash } : {}),
     ...(p.retrievedAt ? { capturedAt: p.retrievedAt } : {}),
+    ...(p.scope ? { scope: p.scope } : {}),
+    ...(p.uncertainty ? { uncertainty: structuredClone(p.uncertainty) } : {}),
   };
 }
 
@@ -150,8 +154,6 @@ export interface PersistedGraphToCompileInputResult {
   ok: boolean;
   input?: CompileInput;
   errors?: string[];
-  /** Number of edges dropped because they carry no input slot. */
-  droppedEdges?: number;
 }
 
 /**
@@ -167,8 +169,12 @@ export interface PersistedGraphToCompileInputResult {
  * is granted as its own op and per-node capability checks are left to the
  * semantic validator.
  *
- * Edges without a `toPort` (control edges and loop element feeds) carry no
- * input slot and are dropped; `droppedEdges` reports how many.
+ * Every edge is preserved. A data edge with a `toPort` becomes a slotted
+ * compiler edge (`inputIndex` resolved against the target unit's inputs).
+ * All other edges — control, evidence, and data edges that name no `toPort`
+ * (loop element feeds) — become dependency-only compiler edges (`{from, to}`
+ * with no `inputIndex`): they keep their reference, fan, cycle and ordering
+ * role in the compiler but feed no input slot.
  */
 export function persistedGraphToCompileInput(
   graph: PersistedGraph,
@@ -177,6 +183,41 @@ export function persistedGraphToCompileInput(
   const errors: string[] = [];
   const unitById = new Map<string, PersistedReasoningUnit>();
   for (const u of units) unitById.set(u.id, u);
+
+  // Duplicate port names (reviewer finding 7) fail closed here, before the
+  // edge lowering: inputIndex / port lookups use findIndex/find, which on a
+  // duplicate name silently resolve to the FIRST matching port, letting a
+  // direct adapter caller bypass the semantic validator's PORT report and
+  // feed the wrong slot. Conflicting duplicate types are called out.
+  const conflicting = (a: unknown, b: unknown): boolean =>
+    a !== undefined && b !== undefined && a !== b;
+  const portDuplicates = (unit: PersistedReasoningUnit, direction: "input" | "output"): void => {
+    const ports = direction === "input" ? unit.inputs : unit.outputs;
+    if (!Array.isArray(ports)) return;
+    const seen = new Map<string, unknown>();
+    for (const p of ports) {
+      if (typeof p !== "object" || p === null) continue;
+      const name = (p as { name?: unknown }).name;
+      if (typeof name !== "string") continue;
+      const prior = seen.get(name);
+      if (prior === undefined) {
+        seen.set(name, p);
+        continue;
+      }
+      const priorType = (prior as { type?: unknown }).type;
+      const type = (p as { type?: unknown }).type;
+      errors.push(
+        conflicting(priorType, type)
+          ? `unit "${unit.id}" declares duplicate ${direction} port "${name}" with conflicting types "${String(priorType)}" and "${String(type)}"`
+          : `unit "${unit.id}" declares duplicate ${direction} port "${name}"`,
+      );
+    }
+  };
+  for (const u of units) {
+    portDuplicates(u, "input");
+    portDuplicates(u, "output");
+  }
+  if (errors.length > 0) return { ok: false, errors };
 
   const nodes: GraphNodeDef[] = [];
   for (const node of graph.units) {
@@ -197,7 +238,6 @@ export function persistedGraphToCompileInput(
   if (errors.length > 0) return { ok: false, errors };
 
   const edges: GraphEdgeDef[] = [];
-  let dropped = 0;
   for (const e of graph.edges) {
     const target = graph.units.find((n) => n.nodeId === e.to);
     if (!target) {
@@ -205,8 +245,8 @@ export function persistedGraphToCompileInput(
       continue;
     }
     if (e.toPort === undefined) {
-      // Control edges and loop element feeds: no input slot to reserve.
-      dropped += 1;
+      // Dependency-only edge: ordering constraint only, no input slot.
+      edges.push({ from: e.from, to: e.to });
       continue;
     }
     const unit = unitById.get(target.unitId);
@@ -221,7 +261,7 @@ export function persistedGraphToCompileInput(
     }
     edges.push({ from: e.from, to: e.to, inputIndex });
   }
-  if (errors.length > 0) return { ok: false, errors, droppedEdges: dropped };
+  if (errors.length > 0) return { ok: false, errors };
 
   const boundedLoops: BoundedLoop[] = [];
   for (const node of graph.units) {
@@ -238,18 +278,22 @@ export function persistedGraphToCompileInput(
       conditionNodeId: exit.nodeId,
     });
   }
-  if (errors.length > 0) return { ok: false, errors, droppedEdges: dropped };
+  if (errors.length > 0) return { ok: false, errors };
 
   const grants = new Set<string>([...new Set(nodes.map((n) => n.op))]);
   return {
     ok: true,
-    droppedEdges: dropped,
     input: {
       nodes,
       edges,
       boundedLoops,
       limits: COMPILE_COMPAT_LIMITS,
       grantedCapabilities: [...grants],
+      // The graph's own permission grants ride into the compiled artifact
+      // (reviewer finding 2): they are validated against the closed
+      // GRAPH_PERMISSIONS set by the compiler and become part of the
+      // content hash, so compiled runs are authorized by the artifact.
+      graphPermissions: [...graph.permissions],
     },
   };
 }

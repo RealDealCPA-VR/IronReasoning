@@ -38,8 +38,11 @@ export {
  * snapshot: the original object is never read through property access, so a
  * hostile getter or Proxy can neither execute nor observe the hash.
  */
-export function artifactContentHash(artifact: object): string {
-  return hashWithoutContentHash(canonicalSnapshot(artifact) as Record<string, unknown>);
+export function artifactContentHash(
+  artifact: object,
+  options?: { readonly allowFrozen?: boolean },
+): string {
+  return hashWithoutContentHash(canonicalSnapshot(artifact, options) as Record<string, unknown>);
 }
 
 /** `snapshot` must be this module's own validated descriptor copy. */
@@ -66,8 +69,11 @@ export type ContentHashVerification =
  * cannot be canonicalized at all; callers that must not throw should catch
  * it and report an issue instead.
  */
-export function verifyArtifactContentHash(artifact: object): ContentHashVerification {
-  const snapshot = canonicalSnapshot(artifact) as Record<string, unknown>;
+export function verifyArtifactContentHash(
+  artifact: object,
+  options?: { readonly allowFrozen?: boolean },
+): ContentHashVerification {
+  const snapshot = canonicalSnapshot(artifact, options) as Record<string, unknown>;
   const actual = Object.getOwnPropertyDescriptor(snapshot, "contentHash")?.value;
   if (typeof actual !== "string") {
     return { ok: false, expected: "<string contentHash>", actual: String(actual) };

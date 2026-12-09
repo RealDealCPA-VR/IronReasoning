@@ -536,4 +536,156 @@ describe("compiler", () => {
     }).toThrow();
     expect(result.contentHash).toMatch(/^sha256:[0-9a-f]{64}$/);
   });
+
+  it("treats an omitted inputIndex as a dependency-only edge: order, no slot, no type check", async () => {
+    // Type mismatch on a dependency-only edge is not a compile error: no
+    // slot is fed, so no slot or type check applies.
+    const result = await compileGraph(
+      baseInput({
+        nodes: [
+          node("producer", { outputType: "string" }),
+          node("consumer", { inputTypes: ["money", "money"], staticInputs: ["1", "2"] }),
+        ],
+        edges: [{ from: "producer", to: "consumer" }],
+      }),
+    );
+    expect(result.nodes.map((n) => n.id)).toEqual(["producer", "consumer"]);
+    // The artifact carries the edge without an inputIndex key.
+    expect(result.edges).toEqual([{ from: "producer", to: "consumer" }]);
+  });
+
+  it("counts dependency-only edges toward fan-in/fan-out limits", async () => {
+    await expect(
+      compileGraph(
+        baseInput({
+          nodes: [node("a"), node("b"), node("c")],
+          edges: [
+            { from: "a", to: "b" },
+            { from: "a", to: "c" },
+          ],
+          limits: { ...limits, maxFanOut: 1 },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "LIMIT_FAN_OUT" });
+    await expect(
+      compileGraph(
+        baseInput({
+          nodes: [node("a"), node("b"), node("c")],
+          edges: [
+            { from: "a", to: "c" },
+            { from: "b", to: "c" },
+          ],
+          limits: { ...limits, maxFanIn: 1 },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "LIMIT_FAN_IN" });
+  });
+
+  it("detects a cycle carried entirely by dependency-only edges", async () => {
+    await expect(
+      compileGraph(
+        baseInput({
+          nodes: [node("a"), node("b")],
+          edges: [
+            { from: "a", to: "b" },
+            { from: "b", to: "a" },
+          ],
+        }),
+      ),
+    ).rejects.toMatchObject({ name: "CompileError", code: "CYCLE_DETECTED" });
+  });
+
+  it("retains a dependency-only condition re-entry edge inside a loop as iteration feedback", async () => {
+    // A persisted loop legitimately declares condition -> body (unnamed) as
+    // its continue signal; it must not be reported as an internal cycle.
+    const result = await compileGraph(
+      baseInput({
+        nodes: [node("iter", { staticInputs: ["1"] }), node("cond")],
+        edges: [
+          { from: "iter", to: "cond", inputIndex: 0 },
+          { from: "cond", to: "iter" },
+        ],
+        boundedLoops: [
+          { bodyNodeIds: ["iter", "cond"], maxIterations: 5, conditionNodeId: "cond" },
+        ],
+      }),
+    );
+    expect(result.nodes.map((n) => n.id)).toEqual(["iter", "cond"]);
+    expect(result.edges).toEqual([
+      { from: "cond", to: "iter" },
+      { from: "iter", to: "cond", inputIndex: 0 },
+    ]);
+  });
+
+  it("orders a control-prerequisite chain by dependency-only edges", async () => {
+    const result = await compileGraph(
+      baseInput({
+        nodes: [node("late"), node("early")],
+        edges: [{ from: "early", to: "late" }],
+      }),
+    );
+    expect(result.nodes.map((n) => n.id)).toEqual(["early", "late"]);
+    expect(result.nodes[1]!.order).toBe(1);
+  });
+
+  it("carries a valid inputPorts slot-to-port mapping on compiled nodes", async () => {
+    const result = await compileGraph(
+      baseInput({
+        nodes: [node("a", { inputTypes: ["money", "money"], inputPorts: ["a", "b"] })],
+      }),
+    );
+    expect(result.nodes[0]!.inputPorts).toEqual(["a", "b"]);
+  });
+
+  it("rejects inputPorts that do not match the input slots", async () => {
+    await expect(
+      compileGraph(baseInput({ nodes: [node("a", { inputPorts: ["a"] })] })),
+    ).rejects.toThrow(/INPUT_PORTS_INVALID/);
+    await expect(
+      compileGraph(
+        baseInput({
+          nodes: [node("a", { inputTypes: ["money", "money"], inputPorts: ["x", "x"] })],
+        }),
+      ),
+    ).rejects.toThrow(/INPUT_PORTS_INVALID/);
+  });
+
+  it("rejects a condition self edge instead of excusing it as iteration feedback", async () => {
+    await expect(
+      compileGraph(
+        baseInput({
+          nodes: [node("iter", { staticInputs: ["1"] }), node("cond")],
+          edges: [
+            { from: "iter", to: "cond", inputIndex: 0 },
+            { from: "cond", to: "cond" },
+          ],
+          boundedLoops: [
+            { bodyNodeIds: ["iter", "cond"], maxIterations: 5, conditionNodeId: "cond" },
+          ],
+        }),
+      ),
+    ).rejects.toThrow(/AMBIGUOUS_LOOP_CYCLE/);
+  });
+
+  it("rejects multiple dependency-only feedback edges out of a condition node", async () => {
+    await expect(
+      compileGraph(
+        baseInput({
+          nodes: [node("iter", { staticInputs: ["1"] }), node("iter2"), node("cond")],
+          edges: [
+            { from: "iter", to: "cond", inputIndex: 0 },
+            { from: "cond", to: "iter" },
+            { from: "cond", to: "iter2" },
+          ],
+          boundedLoops: [
+            {
+              bodyNodeIds: ["iter", "iter2", "cond"],
+              maxIterations: 5,
+              conditionNodeId: "cond",
+            },
+          ],
+        }),
+      ),
+    ).rejects.toThrow(/AMBIGUOUS_LOOP_CYCLE.*feedback edges/s);
+  });
 });

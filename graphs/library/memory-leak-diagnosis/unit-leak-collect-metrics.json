@@ -4,6 +4,15 @@
   "name": "Collect baseline and time-series metrics",
   "description": "Reads locally collected process metrics: a baseline sample and a time series of memory, handle count and heap growth over the observed window. Tool output is bound as evidence with a capture timestamp.",
   "kind": "deterministic",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "processSpec",
@@ -35,9 +44,40 @@
     "maxTokens": 500,
     "timeoutMs": 5000
   },
+  "dependencies": [],
+  "assumptions": [
+    "Deterministic capability call: the same inputs always produce the same output.",
+    "Inputs are validated against their declared port types before the call."
+  ],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 86400,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "deterministic-exact",
+    "minConfidence": 1
+  },
+  "allowedTools": [],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "memory-leak-diagnosis-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/memory-leak-diagnosis"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "verification": {
     "mode": "deterministic",
     "description": "Series rows must carry timestamps inside the declared window."
   },
-  "contentHash": "sha256:6fc6d6394a32e594b0057a7a1a735dbd1931182eb29fdae9bd7753c2d1d3ceaa"
+  "contentHash": "sha256:4fd32be79fe64e8c199a4b84e43c315b6ac55a0ebd84668c963d4ee367856d55"
 }

@@ -10,5 +10,6 @@ export * from "./graph.js";
 export * from "./evidence.js";
 export * from "./limits.js";
 export * from "./capability.js";
+export * from "./permissions.js";
 export * from "./persisted.js";
 export * from "./persist-adapter.js";

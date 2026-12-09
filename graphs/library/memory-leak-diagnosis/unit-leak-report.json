@@ -4,6 +4,15 @@
   "name": "Assemble diagnosis report",
   "description": "Aggregates confirmed and refuted hypotheses, the proposed patch, regression verdict and remaining uncertainty into the deliverable.",
   "kind": "aggregate",
+  "schemaVersion": "1.0.0",
+  "provenance": {
+    "origin": "authored",
+    "recordedAt": "2026-12-06T00:00:00Z"
+  },
+  "owner": {
+    "name": "RealDealCPA-VR"
+  },
+  "scope": "portable",
   "inputs": [
     {
       "name": "confirmedHypotheses",
@@ -43,9 +52,37 @@
     "maxTokens": 3000,
     "timeoutMs": 10000
   },
+  "dependencies": [],
+  "assumptions": ["Aggregates upstream node outputs only; it introduces no new evidence."],
+  "evidenceFreshness": {
+    "maxAgeSeconds": 0,
+    "onStale": "block"
+  },
+  "uncertaintyPolicy": {
+    "mode": "deterministic-exact",
+    "minConfidence": 1
+  },
+  "allowedTools": [],
+  "sideEffects": {
+    "classification": "none",
+    "approvalRequired": false
+  },
+  "testReferences": [
+    {
+      "id": "memory-leak-diagnosis-bundle",
+      "kind": "fixture",
+      "path": "graphs/library/memory-leak-diagnosis"
+    }
+  ],
+  "lifecycle": {
+    "state": "draft",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z"
+  },
+  "performance": [],
   "verification": {
     "mode": "deterministic",
     "description": "Shape check: report carries all five inputs and their evidence references."
   },
-  "contentHash": "sha256:b76cdd2b0152367bcbf776660770464cbd24df498b19dc0b801e0e6e99d980e9"
+  "contentHash": "sha256:2a89448d48dfb8165b6e219fcb202161ad6e52ef0aa821dd473ddca13b8bccad"
 }
