@@ -1,6 +1,6 @@
 # ADR 0001: Integration discovery status
 
-Status: Open. Supersedes nothing. Superseded by a future ADR only when the Iron Jarvis source repository is available for inspection.
+Status: Superseded by ADR 0002 (integration discovery completed 2026-12-10 against C:\Users\VR\Projects\Iron-Jarvis).
 
 ## Context
 

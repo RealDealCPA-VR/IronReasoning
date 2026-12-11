@@ -16,7 +16,8 @@ export type FeatureFlagName =
   | "optimizerAutoPromotion"
   | "distillationWriteback"
   | "checkpointPersistence"
-  | "ordinaryFallback";
+  | "ordinaryFallback"
+  | "localModelExecution";
 
 export interface FeatureFlags {
   /** Allow routing model calls to cloud providers. Default: false (local-only). */
@@ -31,6 +32,8 @@ export interface FeatureFlags {
   checkpointPersistence: boolean;
   /** Allow falling back to ordinary (non-IJ) reasoning when IJ is unavailable. Default: false. */
   ordinaryFallback: boolean;
+  /** Allow real model execution against a network-local endpoint. Default: false. */
+  localModelExecution: boolean;
 }
 
 export const DEFAULT_FEATURE_FLAGS: Readonly<FeatureFlags> = Object.freeze({
@@ -40,6 +43,7 @@ export const DEFAULT_FEATURE_FLAGS: Readonly<FeatureFlags> = Object.freeze({
   distillationWriteback: false,
   checkpointPersistence: false,
   ordinaryFallback: false,
+  localModelExecution: false,
 });
 
 const FLAG_NAMES: readonly FeatureFlagName[] = [
@@ -49,6 +53,7 @@ const FLAG_NAMES: readonly FeatureFlagName[] = [
   "distillationWriteback",
   "checkpointPersistence",
   "ordinaryFallback",
+  "localModelExecution",
 ];
 
 export function isFeatureFlagName(value: string): value is FeatureFlagName {

@@ -22,6 +22,7 @@ const FLAG_FLAG_NAMES = [
   "distillationWriteback",
   "checkpointPersistence",
   "ordinaryFallback",
+  "localModelExecution",
 ] as const;
 
 export type EgressPolicy = "local-only" | "allow-remote";

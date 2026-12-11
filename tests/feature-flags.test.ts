@@ -16,6 +16,7 @@ describe("feature flags", () => {
       distillationWriteback: false,
       checkpointPersistence: false,
       ordinaryFallback: false,
+      localModelExecution: false,
     });
     expect(Object.isFrozen(DEFAULT_FEATURE_FLAGS)).toBe(true);
   });
@@ -68,6 +69,7 @@ describe("feature flags", () => {
       distillationWriteback: false,
       checkpointPersistence: false,
       ordinaryFallback: false,
+      localModelExecution: false,
     });
   });
 });

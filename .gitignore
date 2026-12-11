@@ -13,3 +13,4 @@ Desktop.ini
 .idea/
 *.swp
 *.swo
+tests/fixtures/__pycache__/

@@ -66,6 +66,20 @@ export interface RuntimeNode {
 export interface RuntimeGraph {
   readonly id: string;
   readonly nodes: readonly RuntimeNode[];
+  /**
+   * Bounded loops declared over this graph's nodes, mirroring the compiler's
+   * BoundedLoop shape. Raw-path loop execution: each loop's body executes in
+   * internal topological order up to `maxIterations` iterations; after each
+   * iteration the condition node's own `continue` boolean output decides
+   * whether the loop continues. Everything fails closed.
+   */
+  readonly boundedLoops?: readonly RuntimeBoundedLoop[];
+}
+
+export interface RuntimeBoundedLoop {
+  readonly bodyNodeIds: readonly string[];
+  readonly conditionNodeId: string;
+  readonly maxIterations: number;
 }
 
 export interface RunBudget {
@@ -306,6 +320,177 @@ function graphError(graph: RuntimeGraph): string | null {
     seen.add(node.id);
   }
   return null;
+}
+
+/** Fail-closed validation of declared bounded loops: shape, membership,
+ * iteration cap, overlap. Returns null when the loop set is executable. */
+function loopsError(graph: RuntimeGraph): string | null {
+  if (graph.boundedLoops === undefined) return null;
+  if (!Array.isArray(graph.boundedLoops)) return "boundedLoops must be an array";
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const membership = new Map<string, number>();
+  for (let i = 0; i < graph.boundedLoops.length; i++) {
+    const loop: RuntimeBoundedLoop = graph.boundedLoops[i]!;
+    if (loop === null || typeof loop !== "object" || Array.isArray(loop)) {
+      return "every bounded loop must be an object";
+    }
+    if (
+      !Array.isArray(loop.bodyNodeIds) ||
+      loop.bodyNodeIds.length === 0 ||
+      loop.bodyNodeIds.some((id: string) => typeof id !== "string" || id.length === 0) ||
+      new Set(loop.bodyNodeIds).size !== loop.bodyNodeIds.length
+    ) {
+      return `bounded loop ${i} must have a non-empty bodyNodeIds array of unique strings`;
+    }
+    if (
+      !Number.isInteger(loop.maxIterations) ||
+      loop.maxIterations < 1 ||
+      loop.maxIterations > GLOBAL_LIMIT_BOUNDS.maxLoopIterations
+    ) {
+      return (
+        `bounded loop ${i} maxIterations must be an integer between 1 and ` +
+        `${GLOBAL_LIMIT_BOUNDS.maxLoopIterations} (got ${String(loop.maxIterations)})`
+      );
+    }
+    if (
+      typeof loop.conditionNodeId !== "string" ||
+      !loop.bodyNodeIds.includes(loop.conditionNodeId)
+    ) {
+      return `bounded loop ${i} conditionNodeId must be one of its body nodes`;
+    }
+    for (const id of loop.bodyNodeIds) {
+      if (!byId.has(id)) return `bounded loop ${i} references unknown node '${id}'`;
+      const existing = membership.get(id);
+      if (existing !== undefined) {
+        return `node '${id}' belongs to more than one bounded loop (loops ${existing} and ${i})`;
+      }
+      membership.set(id, i);
+    }
+    if (
+      loop.bodyNodeIds.some(
+        (id) => byId.get(id)!.dependsOn !== undefined && byId.get(id)!.dependsOn!.includes(id),
+      )
+    ) {
+      return `bounded loop ${i} body node '${loop.bodyNodeIds.find((id) => byId.get(id)!.dependsOn!.includes(id))}' depends on itself; a condition self edge is a cycle, not feedback`;
+    }
+  }
+  return null;
+}
+
+/** One execution unit of the outer order: a plain node or a contracted loop. */
+type OrderEntry = { kind: "node"; id: string } | { kind: "loop"; index: number };
+
+interface LoopPlan {
+  loop: RuntimeBoundedLoop;
+  internalOrder: string[];
+  /** The single body node (other than the condition) that re-enters from the condition. */
+  feedbackTarget?: string;
+}
+
+/**
+ * Builds the outer execution order with each loop contracted to one entry,
+ * and validates per-loop internal order fail-closed: exactly one dependency
+ * re-entry edge out of the condition node (or none), no internal cycles
+ * beyond it. Throws with a clear message on any violation.
+ */
+function buildLoopOrder(graph: RuntimeGraph): {
+  order: OrderEntry[];
+  plans: Map<number, LoopPlan>;
+} {
+  const loops = graph.boundedLoops ?? [];
+  const membership = new Map<string, number>();
+  loops.forEach((loop, i) => loop.bodyNodeIds.forEach((id) => membership.set(id, i)));
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+
+  const plans = new Map<number, LoopPlan>();
+  for (let i = 0; i < loops.length; i++) {
+    const loop = loops[i]!;
+    const body = new Set(loop.bodyNodeIds);
+    // Re-entry edges: body nodes whose deps include the condition node
+    // (excluding the condition itself, which cannot be its own feedback).
+    const reentry = loop.bodyNodeIds.filter(
+      (id) =>
+        id !== loop.conditionNodeId &&
+        (byId.get(id)!.dependsOn ?? []).includes(loop.conditionNodeId),
+    );
+    if (reentry.length > 1) {
+      throw new Error(
+        `bounded loop ${i} (condition "${loop.conditionNodeId}") declares ${reentry.length} ` +
+          "re-entry dependencies; the iteration order is ambiguous (fail-closed)",
+      );
+    }
+    const feedbackTarget = reentry[0];
+    // Internal topological order, with the single re-entry edge excused.
+    const internal = loop.bodyNodeIds.map((id) => byId.get(id)!);
+    const indeg = new Map<string, number>();
+    const dependents = new Map<string, string[]>();
+    for (const n of internal) indeg.set(n.id, 0);
+    for (const n of internal) {
+      for (const d of n.dependsOn ?? []) {
+        if (!body.has(d)) continue; // external deps belong to the supernode
+        if (n.id === feedbackTarget && d === loop.conditionNodeId) continue; // excused re-entry
+        indeg.set(n.id, (indeg.get(n.id) ?? 0) + 1);
+        (dependents.get(d) ?? dependents.set(d, []).get(d)!).push(n.id);
+      }
+    }
+    const ready = internal
+      .filter((n) => (indeg.get(n.id) ?? 0) === 0)
+      .map((n) => n.id)
+      .sort();
+    const internalOrder: string[] = [];
+    while (ready.length > 0) {
+      const id = ready.shift()!;
+      internalOrder.push(id);
+      for (const dep of dependents.get(id) ?? []) {
+        const left = (indeg.get(dep) ?? 0) - 1;
+        indeg.set(dep, left);
+        if (left === 0) {
+          ready.push(dep);
+          ready.sort();
+        }
+      }
+    }
+    if (internalOrder.length !== internal.length) {
+      throw new Error(
+        `bounded loop ${i} (condition "${loop.conditionNodeId}") body contains a cycle ` +
+          "that is not the single re-entry edge (fail-closed)",
+      );
+    }
+    const plan: LoopPlan = { loop, internalOrder };
+    if (feedbackTarget !== undefined) plan.feedbackTarget = feedbackTarget;
+    plans.set(i, plan);
+  }
+
+  // Outer graph: plain nodes plus one supernode per loop whose dependencies
+  // are the non-body dependencies of its body nodes.
+  const outerDeps = new Map<string, string[]>();
+  for (const n of graph.nodes) {
+    const li = membership.get(n.id);
+    if (li === undefined) {
+      outerDeps.set(n.id, [...(n.dependsOn ?? [])]);
+    } else {
+      const key = `#loop${li}`;
+      const prev = outerDeps.get(key) ?? [];
+      outerDeps.set(key, [
+        ...new Set([...prev, ...(n.dependsOn ?? []).filter((d) => !membership.has(d))]),
+      ]);
+    }
+  }
+  const outerNodes: { id: string; dependsOn: string[] }[] = [];
+  for (const n of graph.nodes) {
+    if (!membership.has(n.id)) outerNodes.push({ id: n.id, dependsOn: outerDeps.get(n.id)! });
+  }
+  loops.forEach((_, i) =>
+    outerNodes.push({ id: `#loop${i}`, dependsOn: outerDeps.get(`#loop${i}`)! }),
+  );
+  // Reuse the plain topological sort on the contracted outer graph.
+  const outerIds = topoOrder(outerNodes as unknown as RuntimeNode[]);
+  const order: OrderEntry[] = outerIds.map((id) =>
+    id.startsWith("#loop")
+      ? { kind: "loop", index: Number(id.slice("#loop".length)) }
+      : { kind: "node", id },
+  );
+  return { order, plans };
 }
 
 function retriesError(node: RuntimeNode): string | null {
@@ -645,9 +830,23 @@ export class Scheduler {
       };
     }
     const runId = this.opts.runId ?? `run-${graph.id}`;
-    let order: string[];
+    const loopErr = loopsError(graph);
+    if (loopErr !== null) {
+      return {
+        status: "failed",
+        runId,
+        outputs: {},
+        evidence: {},
+        stepsUsed: 0,
+        detail: `invalid graph: ${loopErr}`,
+      };
+    }
+    let order: OrderEntry[];
+    let loopPlans: Map<number, LoopPlan>;
     try {
-      order = topoOrder(graph.nodes);
+      const built = buildLoopOrder(graph);
+      order = built.order;
+      loopPlans = built.plans;
     } catch (err) {
       return {
         status: "failed",
@@ -815,13 +1014,9 @@ export class Scheduler {
       return null; // remaining ops are policy-governed (and registry-checked)
     };
 
-    for (const id of order) {
-      if (stop?.isStopped()) return stopped();
-      if (steps >= budget.maxSteps) return exhausted(`step budget ${budget.maxSteps} reached`);
-      if (budget.maxNodes !== undefined && nodesRun >= budget.maxNodes) {
-        return exhausted(`node budget ${budget.maxNodes} reached`);
-      }
-
+    /** Runs one plain node end to end; returns a terminal RunResult on
+     * failure/exhaustion/stop, or undefined when the node completed. */
+    const runOne = async (id: string): Promise<RunResult | undefined> => {
       const node = byId.get(id)!;
 
       // Authorization first: a denied capability is never invoked and
@@ -982,6 +1177,66 @@ export class Scheduler {
         return failed(
           `checkpoint save failed for node '${id}': ${err instanceof Error ? err.message : String(err)}`,
         );
+      }
+      return undefined;
+    };
+
+    /** Evaluates the loop condition's own `continue` boolean; null when
+     * the condition produced no readable flag (fail closed). */
+    const continueFlag = (condId: string): boolean | null => {
+      const envelope = outputs[condId];
+      if (envelope === null || typeof envelope !== "object") return null;
+      const d = Object.getOwnPropertyDescriptor(envelope, "continue");
+      if (d === undefined || d.get !== undefined || d.set !== undefined) return null;
+      return typeof d.value === "boolean" ? d.value : null;
+    };
+
+    for (const entry of order) {
+      if (stop?.isStopped()) return stopped();
+      if (steps >= budget.maxSteps) return exhausted(`step budget ${budget.maxSteps} reached`);
+      if (budget.maxNodes !== undefined && nodesRun >= budget.maxNodes) {
+        return exhausted(`node budget ${budget.maxNodes} reached`);
+      }
+      if (entry.kind === "node") {
+        const early = await runOne(entry.id);
+        if (early !== undefined) return early;
+        continue;
+      }
+      // Bounded loop supernode: iterate the body. The first iteration is
+      // unconditional; each later iteration continues only when the
+      // condition node's own `continue` boolean is true. Every body-node
+      // execution consumes budget steps; the declared maxIterations is a
+      // structural hard cap on top.
+      const plan = loopPlans.get(entry.index)!;
+      const { loop } = plan;
+      let completed = false;
+      for (let iteration = 1; iteration <= loop.maxIterations; iteration += 1) {
+        for (const bodyId of plan.internalOrder) {
+          if (stop?.isStopped()) return stopped();
+          if (steps >= budget.maxSteps) return exhausted(`step budget ${budget.maxSteps} reached`);
+          if (budget.maxNodes !== undefined && nodesRun >= budget.maxNodes) {
+            return exhausted(`node budget ${budget.maxNodes} reached`);
+          }
+          const early = await runOne(bodyId);
+          if (early !== undefined) return early;
+        }
+        // The condition node must have run and exposed a readable flag.
+        const flag = continueFlag(loop.conditionNodeId);
+        if (flag === null) {
+          return failed(
+            `bounded loop (condition "${loop.conditionNodeId}") produced no own boolean ` +
+              "'continue' output on iteration " +
+              `${iteration}; failing closed`,
+          );
+        }
+        if (!flag) {
+          completed = true;
+          break;
+        }
+      }
+      if (!completed && loop.maxIterations >= 1) {
+        // Cap reached with continue=true: the loop completes at its declared
+        // bound; no error, the cap is the structural termination guarantee.
       }
     }
 
